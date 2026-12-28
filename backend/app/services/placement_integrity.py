@@ -1,4 +1,5 @@
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
+from itertools import groupby
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, Select, delete, select, update
@@ -75,3 +76,23 @@ async def remove_placements(session: AsyncSession, placement_filter: ColumnEleme
         delete(Task).where(Task.id.in_(task_ids), Task.is_inbox.is_(False), ~remaining_placement)
     )
     await clear_inaccessible_assignees(session, task_ids)
+
+
+async def ordered_placements(
+    session: AsyncSession, column_ids: Collection[UUID],
+) -> list[TaskPlacement]:
+    return list(await session.scalars(
+        select(TaskPlacement).where(TaskPlacement.column_id.in_(column_ids))
+        .order_by(TaskPlacement.column_id, TaskPlacement.position, TaskPlacement.id)
+    ))
+
+
+def renumber_placements(cards: Iterable[TaskPlacement]) -> None:
+    for position, card in enumerate(cards):
+        if card.position != position:
+            card.position = position
+
+
+async def compact_placement_columns(session: AsyncSession, column_ids: Collection[UUID]) -> None:
+    for _, cards in groupby(await ordered_placements(session, column_ids), key=lambda card: card.column_id):
+        renumber_placements(cards)

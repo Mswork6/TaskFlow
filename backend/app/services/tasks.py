@@ -1,14 +1,14 @@
-from itertools import groupby
 from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
-from app.models import Board, Column, Task, TaskPlacement
+from app.models import Board, Task, TaskPlacement
 from app.schemas.tasks import CreateTask, TaskChanges, TaskResponse
 from app.services.board_access import board_access_filter, lock_boards, require_board_access
-from app.services.placement_integrity import lock_task_graph, remove_placements
+from app.services.columns import require_column_on_board
+from app.services.placement_integrity import compact_placement_columns, lock_task_graph, remove_placements
 from app.services.task_queries import get_task
 
 
@@ -33,15 +33,11 @@ async def create_task(session: AsyncSession, user_id: UUID, data: CreateTask) ->
         raise ApiError(422, "placement_required", "Supply both board_id and column_id.")
     if board_id is None and assignee_id is not None:
         raise _invalid_context()
-    if board_id is not None:
+    if board_id is not None and column_id is not None:
         await require_board_access(session, board_id, user_id)
         await lock_boards(session, {board_id})
         board = await require_board_access(session, board_id, user_id)
-        column = await session.scalar(
-            select(Column.id).where(Column.id == column_id, Column.board_id == board_id)
-        )
-        if column is None:
-            raise ApiError(404, "column_not_found", "Column not found.")
+        await require_column_on_board(session, column_id, board_id)
         if assignee_id is not None and board.type != "shared":
             raise _invalid_context()
         await _validate_assignee(session, board_id, assignee_id)
@@ -67,11 +63,16 @@ async def create_task(session: AsyncSession, user_id: UUID, data: CreateTask) ->
     return result
 
 
-async def _lock_accessible_task(
-    session: AsyncSession, task_id: UUID, user_id: UUID,
+async def lock_accessible_task(
+    session: AsyncSession, task_id: UUID, user_id: UUID, *, target_board_id: UUID | None = None,
 ) -> tuple[Task, TaskResponse]:
     initial = await get_task(session, task_id, user_id)
-    if initial.is_inbox:
+    if target_board_id is not None:
+        await require_board_access(session, target_board_id, user_id)
+        await lock_task_graph(
+            session, select(Task.id).where(Task.id == task_id), required_boards={target_board_id},
+        )
+    elif initial.is_inbox:
         await session.execute(select(Task.id).where(Task.id == task_id).with_for_update())
     else:
         await lock_task_graph(session, select(Task.id).where(Task.id == task_id))
@@ -86,7 +87,7 @@ async def _lock_accessible_task(
 async def update_task(
     session: AsyncSession, task_id: UUID, user_id: UUID, changes: TaskChanges,
 ) -> TaskResponse:
-    task, current = await _lock_accessible_task(session, task_id, user_id)
+    task, current = await lock_accessible_task(session, task_id, user_id)
     if "assignee_id" in changes:
         context = changes["board_id"]
         if not any(card.board_id == context for card in current.placements):
@@ -107,7 +108,7 @@ async def update_task(
 async def delete_task(
     session: AsyncSession, task_id: UUID, user_id: UUID, *, confirmed: bool,
 ) -> None:
-    task, current = await _lock_accessible_task(session, task_id, user_id)
+    task, current = await lock_accessible_task(session, task_id, user_id)
     placement_count = await session.scalar(
         select(func.count()).select_from(TaskPlacement).where(TaskPlacement.task_id == task_id)
     )
@@ -120,12 +121,5 @@ async def delete_task(
     else:
         column_ids = {placement.column_id for placement in current.placements}
         await remove_placements(session, TaskPlacement.task_id == task_id)
-        remaining = await session.scalars(
-            select(TaskPlacement).where(TaskPlacement.column_id.in_(column_ids))
-            .order_by(TaskPlacement.column_id, TaskPlacement.position, TaskPlacement.id)
-        )
-        for _, cards in groupby(remaining, key=lambda card: card.column_id):
-            for position, card in enumerate(cards):
-                if card.position != position:
-                    card.position = position
+        await compact_placement_columns(session, column_ids)
     await session.commit()

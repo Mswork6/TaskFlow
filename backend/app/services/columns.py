@@ -21,6 +21,14 @@ async def require_column_access(session: AsyncSession, column_id: UUID, user_id:
     return column
 
 
+async def require_column_on_board(session: AsyncSession, column_id: UUID, board_id: UUID) -> None:
+    found = await session.scalar(select(Column.id).where(
+        Column.id == column_id, Column.board_id == board_id
+    ))
+    if found is None:
+        raise ApiError(404, "column_not_found", "Column not found.")
+
+
 async def _ordered_columns(session: AsyncSession, board_id: UUID) -> list[Column]:
     return list(await session.scalars(
         select(Column).where(Column.board_id == board_id).order_by(Column.position, Column.id)
