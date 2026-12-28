@@ -16,7 +16,7 @@ from app.api.tasks import router as tasks_router
 from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.database import engine
-from app.mcp.server import MCP_PATH, AuthenticatedMcp, create_mcp_server
+from app.mcp.server import MCP_PATH, AuthenticatedMcp, create_mcp_session_manager
 
 logger = getLogger(__name__)
 
@@ -24,11 +24,11 @@ logger = getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
-    mcp_server = create_mcp_server(settings)
+    mcp_sessions = create_mcp_session_manager(settings)
     app.state.mcp_origin = settings.app_origin
-    app.state.mcp_app = mcp_server.streamable_http_app()
+    app.state.mcp_app = mcp_sessions.handle_request
     try:
-        async with mcp_server.session_manager.run():
+        async with mcp_sessions.run():
             yield
     finally:
         await engine.dispose()

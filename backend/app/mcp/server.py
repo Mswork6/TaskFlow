@@ -1,8 +1,7 @@
 from urllib.parse import urlsplit
 
-from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import ToolAnnotations
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
@@ -10,34 +9,23 @@ from starlette.types import Receive, Scope, Send
 from app.core.config import Settings
 from app.core.security import parse_bearer_token
 from app.database import SessionLocal
+from app.mcp.tools import create_mcp_server
 from app.services.api_tokens import authenticate_api_token
 
 MCP_PATH = "/mcp"
 
 
-def create_mcp_server(settings: Settings) -> FastMCP:
-    server = FastMCP(
-        "TaskFlow",
-        streamable_http_path=MCP_PATH,
-        stateless_http=True,
+def create_mcp_session_manager(settings: Settings) -> StreamableHTTPSessionManager:
+    return StreamableHTTPSessionManager(
+        app=create_mcp_server(),
+        stateless=True,
         json_response=True,
-        transport_security=TransportSecuritySettings(
+        security_settings=TransportSecuritySettings(
             enable_dns_rebinding_protection=True,
             allowed_hosts=[urlsplit(settings.app_origin).netloc],
             allowed_origins=[settings.app_origin],
         ),
     )
-    if settings.app_environment == "development":
-        # Remove this diagnostic when the application tools are added.
-        @server.tool(annotations=ToolAnnotations(readOnlyHint=True))
-        def check_connection(ctx: Context) -> dict[str, str | bool]:
-            """Confirm the connection and return the authenticated user's ID."""
-            request = ctx.request_context.request
-            return {"connected": True, "user_id": str(request.state.mcp_user_id)}
-
-    return server
-
-
 class AuthenticatedMcp:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         headers = Headers(scope=scope)
@@ -64,5 +52,4 @@ class AuthenticatedMcp:
             )(scope, receive, send)
             return
 
-        scope.setdefault("state", {})["mcp_user_id"] = user_id
         await scope["app"].state.mcp_app(scope, receive, send)

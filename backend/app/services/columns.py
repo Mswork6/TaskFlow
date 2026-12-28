@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
 from app.models import Board, Column, TaskPlacement
-from app.services.board_access import board_access_filter, lock_boards, require_board_access
+from app.services.board_access import board_access_filter, board_not_found, lock_boards, require_board_access
 from app.services.placement_integrity import lock_board_task_graph, remove_placements
 
 
@@ -27,6 +27,17 @@ async def require_column_on_board(session: AsyncSession, column_id: UUID, board_
     ))
     if found is None:
         raise ApiError(404, "column_not_found", "Column not found.")
+
+
+async def list_columns(session: AsyncSession, board_id: UUID, user_id: UUID) -> list[Column]:
+    columns = (await session.scalars(
+        select(Column).select_from(Board).outerjoin(Column, Column.board_id == Board.id)
+        .where(Board.id == board_id, board_access_filter(user_id))
+        .order_by(Column.position, Column.id)
+    )).all()
+    if not columns:
+        raise board_not_found()
+    return [column for column in columns if column is not None]
 
 
 async def _ordered_columns(session: AsyncSession, board_id: UUID) -> list[Column]:

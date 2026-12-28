@@ -5,7 +5,6 @@ from fastapi import APIRouter, Depends, Query, Response
 
 from app.api.dependencies import ApiActor, DbSession, WebActor, require_json
 from app.core.errors import api_errors
-from app.models import Board
 from app.schemas.auth import UserResponse
 from app.schemas.boards import (
     BoardCard,
@@ -23,28 +22,20 @@ from app.services import board_members, boards
 router = APIRouter(prefix="/boards", tags=["Boards"], responses=api_errors(401, 422, 500))
 
 
-def board_summary(board: Board, actor_id: UUID) -> BoardSummary:
-    return BoardSummary(
-        id=board.id, name=board.name, type=board.type, owner_id=board.owner_id,
-        role="owner" if board.owner_id == actor_id else "member",
-        created_at=board.created_at,
-    )
-
-
 @router.get("")
 async def list_boards(actor: ApiActor, session: DbSession) -> list[BoardSummary]:
-    return [board_summary(board, actor.id) for board in await boards.list_boards(session, actor.id)]
+    return [BoardSummary.from_board(board, actor.id) for board in await boards.list_boards(session, actor.id)]
 
 
 @router.post("", status_code=201, dependencies=[Depends(require_json)], responses=api_errors(400, 403))
 async def create_board(data: CreateBoard, actor: WebActor, session: DbSession) -> BoardSummary:
-    return board_summary(await boards.create_board(session, actor.id, data.name, data.type), actor.id)
+    return BoardSummary.from_board(await boards.create_board(session, actor.id, data.name, data.type), actor.id)
 
 
 @router.get("/{id}", responses=api_errors(404))
 async def get_board(id: UUID, actor: ApiActor, session: DbSession) -> BoardDetail:
     rows = await boards.get_board_detail(session, id, actor.id)
-    summary = board_summary(rows[0][0], actor.id)
+    summary = BoardSummary.from_board(rows[0][0], actor.id)
     columns: dict[UUID, BoardColumn] = {}
     for _, column, placement, task, assignee in rows:
         if column is None:
@@ -70,7 +61,7 @@ async def get_board(id: UUID, actor: ApiActor, session: DbSession) -> BoardDetai
 
 @router.patch("/{id}", dependencies=[Depends(require_json)], responses=api_errors(400, 403, 404))
 async def rename_board(id: UUID, data: RenameBoard, actor: WebActor, session: DbSession) -> BoardSummary:
-    return board_summary(await boards.rename_board(session, id, actor.id, data.name), actor.id)
+    return BoardSummary.from_board(await boards.rename_board(session, id, actor.id, data.name), actor.id)
 
 
 @router.delete("/{id}", status_code=204, responses=api_errors(400, 403, 404, 409))

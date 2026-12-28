@@ -4,43 +4,56 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
-from app.models import Board, Task, TaskPlacement
-from app.schemas.tasks import CreateTask, TaskChanges, TaskResponse
+from app.models import Board, Task, TaskPlacement, User
+from app.schemas.tasks import CreateTask, CreateTaskData, TaskChanges, TaskResponse, UpdateTaskData
 from app.services.board_access import board_access_filter, lock_boards, require_board_access
 from app.services.columns import require_column_on_board
 from app.services.placement_integrity import compact_placement_columns, lock_task_graph, remove_placements
 from app.services.task_queries import get_task
 
 
-async def _validate_assignee(session: AsyncSession, board_id: UUID, assignee_id: UUID | None) -> None:
-    if assignee_id is None:
-        return
+def _assignee_input(data: CreateTaskData | UpdateTaskData) -> tuple[UUID | None, str | None]:
+    if "assignee_id" in data and "assignee_email" in data:
+        raise ApiError(422, "ambiguous_assignee", "Supply assignee_email or assignee_id, never both.")
+    return data.get("assignee_id"), data.get("assignee_email")
+
+
+async def _resolve_assignee(
+    session: AsyncSession, board_id: UUID, assignee_id: UUID | None, assignee_email: str | None,
+) -> UUID | None:
+    if assignee_id is None and assignee_email is None:
+        return None
     candidate = await session.scalar(
-        select(Board.id).where(Board.id == board_id, board_access_filter(assignee_id))
+        select(User.id).select_from(Board).join(User, board_access_filter(User.id)).where(
+            Board.id == board_id,
+            User.email == assignee_email if assignee_email is not None else User.id == assignee_id,
+        )
     )
     if candidate is None:
         raise ApiError(422, "invalid_assignee", "The assignee must have access to the shared board.")
+    return candidate
 
 
 def _invalid_context() -> ApiError:
     return ApiError(422, "invalid_assignee_context", "Use an accessible shared board for assignment.")
 
 
-async def create_task(session: AsyncSession, user_id: UUID, data: CreateTask) -> TaskResponse:
+async def create_task(session: AsyncSession, user_id: UUID, data: CreateTask | CreateTaskData) -> TaskResponse:
     board_id, column_id = data.get("board_id"), data.get("column_id")
-    assignee_id = data.get("assignee_id")
+    assignee_id, assignee_email = _assignee_input(data)
+    assigns_user = assignee_id is not None or assignee_email is not None
     if (board_id is None) != (column_id is None):
         raise ApiError(422, "placement_required", "Supply both board_id and column_id.")
-    if board_id is None and assignee_id is not None:
+    if board_id is None and assigns_user:
         raise _invalid_context()
     if board_id is not None and column_id is not None:
         await require_board_access(session, board_id, user_id)
         await lock_boards(session, {board_id})
         board = await require_board_access(session, board_id, user_id)
         await require_column_on_board(session, column_id, board_id)
-        if assignee_id is not None and board.type != "shared":
+        if assigns_user and board.type != "shared":
             raise _invalid_context()
-        await _validate_assignee(session, board_id, assignee_id)
+        assignee_id = await _resolve_assignee(session, board_id, assignee_id, assignee_email)
 
     task = Task(
         title=data["title"], description=data.get("description"), priority=data.get("priority"),
@@ -85,18 +98,22 @@ async def lock_accessible_task(
 
 
 async def update_task(
-    session: AsyncSession, task_id: UUID, user_id: UUID, changes: TaskChanges,
+    session: AsyncSession, task_id: UUID, user_id: UUID, changes: TaskChanges | UpdateTaskData,
 ) -> TaskResponse:
+    assignee_id, assignee_email = _assignee_input(changes)
+    changes_assignee = "assignee_id" in changes or "assignee_email" in changes
+    if not changes or changes_assignee != ("board_id" in changes):
+        raise ApiError(422, "invalid_task_changes", "Supply task fields and a board context for assignment.")
     task, current = await lock_accessible_task(session, task_id, user_id)
-    if "assignee_id" in changes:
+    if changes_assignee:
         context = changes["board_id"]
         if not any(card.board_id == context for card in current.placements):
             raise _invalid_context()
         board = await require_board_access(session, context, user_id)
         if board.type != "shared":
             raise _invalid_context()
-        await _validate_assignee(session, context, changes["assignee_id"])
-    for field in ("title", "description", "priority", "due_date", "assignee_id"):
+        task.assignee_id = await _resolve_assignee(session, context, assignee_id, assignee_email)
+    for field in ("title", "description", "priority", "due_date"):
         if field in changes:
             setattr(task, field, changes[field])
     await session.flush()

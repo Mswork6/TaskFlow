@@ -2,13 +2,18 @@ import httpx
 import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+from mcp.types import ListToolsRequest
 
 from app.core.config import Settings
 from app.main import app
-from app.mcp.server import create_mcp_server
+from app.mcp.server import create_mcp_session_manager
 
 MCP_PATH = "/mcp"
 TOKEN_PATH = "/api/v1/account/api-token"
+TOOL_NAMES = {
+    "list_boards", "list_columns", "search_tasks", "get_task",
+    "create_task", "update_task", "move_task",
+}
 
 
 def issue_token(client, csrf):
@@ -33,12 +38,15 @@ def test_sdk_initializes_lists_and_calls_mcp(client, csrf, signed_in):
                     assert initialized.serverInfo.name == "TaskFlow"
                     assert session_id() is None
                     tools = (await session.list_tools()).tools
-                    assert [tool.name for tool in tools] == ["check_connection"]
-                    result = await session.call_tool("check_connection", {})
-                    assert not result.isError
-                    assert result.structuredContent == {
-                        "connected": True, "user_id": signed_in["id"]
-                    }
+                    assert len(tools) == 7 and {tool.name for tool in tools} == TOOL_NAMES
+                    schemas = {tool.name: tool.inputSchema for tool in tools}
+                    assert schemas["create_task"]["required"] == ["title"]
+                    assert schemas["create_task"]["not"] == {"required": ["assignee_email", "assignee_id"]}
+                    assert set(schemas["move_task"]["required"]) == {"placement_id", "column_id", "position"}
+                    assert all(tool.description and tool.outputSchema for tool in tools)
+                    assert all(schema["additionalProperties"] is False for schema in schemas.values())
+                    result = await session.call_tool("list_boards", {})
+                    assert not result.isError and result.structuredContent == {"boards": []}
 
     client.portal.call(exercise)
 
@@ -92,7 +100,7 @@ def test_existing_mcp_client_loses_access_after_token_change(client, csrf, signe
             ClientSession(reader, writer) as session,
         ):
             await session.initialize()
-            assert not (await session.call_tool("check_connection", {})).isError
+            assert not (await session.call_tool("list_boards", {})).isError
             if action == "rotate":
                 changed = await account.post(TOKEN_PATH + "/rotate")
                 assert changed.status_code == 200
@@ -105,8 +113,8 @@ def test_existing_mcp_client_loses_access_after_token_change(client, csrf, signe
                     ):
                         async with ClientSession(new_reader, new_writer) as new_session:
                             await new_session.initialize()
-                            result = await new_session.call_tool("check_connection", {})
-                            assert result.structuredContent["user_id"] == signed_in["id"]
+                            result = await new_session.call_tool("list_boards", {})
+                            assert not result.isError and result.structuredContent == {"boards": []}
             else:
                 assert (await account.delete(TOKEN_PATH)).status_code == 204
 
@@ -122,8 +130,10 @@ def test_existing_mcp_client_loses_access_after_token_change(client, csrf, signe
     ) is not None
 
 
-def test_production_server_has_no_diagnostic_tool(client):
+def test_production_server_has_exactly_the_same_working_tools(client):
     settings = Settings(
         app_environment="production", app_origin="https://taskflow.example", jwt_secret="x" * 48
     )
-    assert client.portal.call(create_mcp_server(settings).list_tools) == []
+    manager = create_mcp_session_manager(settings)
+    result = client.portal.call(manager.app.request_handlers[ListToolsRequest], ListToolsRequest())
+    assert len(result.root.tools) == 7 and {tool.name for tool in result.root.tools} == TOOL_NAMES

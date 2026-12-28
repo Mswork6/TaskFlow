@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 from typing_extensions import NotRequired, TypedDict
 
+from app.schemas.auth import NormalizedEmail
 from app.schemas.boards import CardTask
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -55,6 +56,14 @@ def validate_task_changes(changes: TaskChanges) -> TaskChanges:
 
 
 UpdateTask = Annotated[TaskChanges, AfterValidator(validate_task_changes)]
+
+
+class CreateTaskData(CreateTask, total=False):
+    assignee_email: NormalizedEmail | None
+
+
+class UpdateTaskData(TaskChanges, total=False):
+    assignee_email: NormalizedEmail | None
 
 
 class PlacementResponse(BaseModel):

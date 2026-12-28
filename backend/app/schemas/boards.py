@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
+from app.models import Board
 from app.schemas.auth import NormalizedEmail, UserResponse
 from app.schemas.columns import ColumnResponse
 
@@ -35,6 +36,14 @@ class BoardSummary(BaseModel):
     owner_id: UUID
     role: Literal["owner", "member"]
     created_at: datetime
+
+    @classmethod
+    def from_board(cls, board: Board, actor_id: UUID) -> "BoardSummary":
+        return cls(
+            id=board.id, name=board.name, type=board.type, owner_id=board.owner_id,
+            role="owner" if board.owner_id == actor_id else "member",
+            created_at=board.created_at,
+        )
 
 
 class CardTask(BaseModel):
