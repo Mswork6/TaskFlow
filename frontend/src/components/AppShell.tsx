@@ -1,9 +1,10 @@
-import { Inbox, LayoutGrid, Menu, Settings, Users, X } from 'lucide-react'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { Inbox, LayoutGrid, Menu, Plus, Settings, Users, X } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { errorMessage } from '../api/client'
 import { useBoards } from '../hooks/boards'
 import type { BoardSummary, User } from '../types/api'
+import { CreateBoardDialog } from './CreateBoardDialog'
 
 interface BoardGroupProps {
   title: string
@@ -31,10 +32,11 @@ interface SidebarProps {
   pending: boolean
   error: Error | null
   retry: () => void
+  create: () => void
   mobile?: boolean
 }
 
-function Sidebar({ email, boards, pending, error, retry, mobile }: SidebarProps) {
+function Sidebar({ email, boards, pending, error, retry, create, mobile }: SidebarProps) {
   return (
     <nav className="sidebar" aria-label={mobile ? 'Мобильная навигация' : 'Основная навигация'}>
       <div className="sidebar-scroll">
@@ -50,6 +52,7 @@ function Sidebar({ email, boards, pending, error, retry, mobile }: SidebarProps)
         )}
       </div>
       <div className="sidebar-footer">
+        <button className="nav-entry w-full" onClick={create}><Plus /><span>Создать доску</span></button>
         <NavLink className="nav-entry" to="/settings"><Settings /><span>Настройки аккаунта</span></NavLink>
         <p className="sidebar-email" title={email}>{email}</p>
       </div>
@@ -57,13 +60,16 @@ function Sidebar({ email, boards, pending, error, retry, mobile }: SidebarProps)
   )
 }
 
-export type WorkspaceContext = { boards: ReturnType<typeof useBoards>; menu: ReactNode }
+export type WorkspaceContext = { userId: string; menu: ReactNode }
 
 export function AppShell({ user }: { user: User }) {
   const boards = useBoards(user.id)
-  const sidebar = { email: user.email, boards: boards.isError ? [] : (boards.data ?? []),
-    pending: boards.isPending, error: boards.error, retry: () => { void boards.refetch() } }
   const drawer = useRef<HTMLDialogElement>(null)
+  const [creating, setCreating] = useState(false)
+  const sidebar = { email: user.email, boards: boards.data ?? [],
+    pending: boards.isPending, error: boards.error, retry: () => { void boards.refetch() },
+    create: () => { drawer.current?.close(); setCreating(true) },
+  }
   const { pathname } = useLocation()
 
   useEffect(() => { drawer.current?.close() }, [pathname])
@@ -93,7 +99,8 @@ export function AppShell({ user }: { user: User }) {
           <Sidebar {...sidebar} mobile />
         </div>
       </dialog>
-      <main className="workspace"><Outlet context={{ boards, menu } satisfies WorkspaceContext} /></main>
+      <main className="workspace"><Outlet context={{ userId: user.id, menu } satisfies WorkspaceContext} /></main>
+      {creating && <CreateBoardDialog userId={user.id} onClose={() => setCreating(false)} />}
     </div>
   )
 }

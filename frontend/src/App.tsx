@@ -3,7 +3,8 @@ import { errorMessage } from './api/client'
 import { AppShell } from './components/AppShell'
 import { useSession } from './hooks/session'
 import { AuthPage } from './pages/AuthPage'
-import { BoardPage, InboxPage, SettingsPage } from './pages/WorkspacePages'
+import { BoardPage } from './pages/BoardPage'
+import { InboxPage, SettingsPage } from './pages/WorkspacePages'
 
 function ProtectedRoutes() {
   const { user } = useSession()

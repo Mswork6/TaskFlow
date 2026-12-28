@@ -1,19 +1,22 @@
 import { LogOut } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { Navigate, useLocation, useOutletContext, useParams } from 'react-router-dom'
+import { useLocation, useOutletContext } from 'react-router-dom'
 import { errorMessage } from '../api/client'
 import type { WorkspaceContext } from '../components/AppShell'
 import { useSession } from '../hooks/session'
 
-function WorkspacePage({ title, children }: { title: string; children?: ReactNode }) {
+export function WorkspacePage({ title, children, actions, board = false }: {
+  title: string; children?: ReactNode; actions?: ReactNode; board?: boolean
+}) {
   const { menu } = useOutletContext<WorkspaceContext>()
   return (
     <>
       <header className="workspace-header">
         {menu}
         <h1 title={title}>{title}</h1>
+        {actions && <div className="workspace-actions">{actions}</div>}
       </header>
-      <div className="workspace-content">{children}</div>
+      <div className={board ? 'board-content' : 'workspace-content'}>{children}</div>
     </>
   )
 }
@@ -26,23 +29,6 @@ export function InboxPage() {
       <p className="placeholder">Здесь будут личные задачи.</p>
     </WorkspacePage>
   )
-}
-
-export function BoardPage() {
-  const { id } = useParams()
-  const { boards } = useOutletContext<WorkspaceContext>()
-  if (boards.isPending) return <WorkspacePage title="Доска"><p role="status">Загружаем доску…</p></WorkspacePage>
-  if (boards.isError) {
-    return (
-      <WorkspacePage title="Доска">
-        <p className="error-notice" role="alert">{errorMessage(boards.error)}</p>
-        <button className="button button-secondary mt-3" onClick={() => { void boards.refetch() }}>Повторить</button>
-      </WorkspacePage>
-    )
-  }
-  const board = boards.data.find((item) => item.id === id)
-  if (!board) return <Navigate to="/inbox" replace state={{ unavailable: true }} />
-  return <WorkspacePage title={board.name}><p className="placeholder">Здесь будут колонки и карточки доски.</p></WorkspacePage>
 }
 
 export function SettingsPage() {

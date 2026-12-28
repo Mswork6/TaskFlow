@@ -16,6 +16,7 @@ interface SessionState {
   signIn: (credentials: Credentials) => Promise<void>
   signOut: () => Promise<void>
   expire: (userId: string) => void
+  isCurrent: () => boolean
 }
 
 const SessionContext = createContext<SessionState | null>(null)
@@ -23,9 +24,12 @@ const SessionContext = createContext<SessionState | null>(null)
 export function SessionProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient()
   const channel = useRef<BroadcastChannel | null>(null)
+  const version = useRef(0)
+  const currentVersion = version.current
   const [notice, setNotice] = useState('')
 
   function clearAccountData() {
+    version.current += 1
     client.removeQueries({ queryKey: accountKey })
     client.getMutationCache().clear()
   }
@@ -58,6 +62,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     channel.current = broadcast
     broadcast.onmessage = ({ data }) => {
       if (data !== 'login' && data !== 'logout') return
+      version.current += 1
       client.removeQueries({ queryKey: accountKey })
       client.getMutationCache().clear()
       setNotice('')
@@ -102,6 +107,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   return (
     <SessionContext.Provider value={{
       user: session.data, error: session.error, notice, signIn, signOut, expire,
+      isCurrent: () => currentVersion === version.current,
       retry: () => { void session.refetch() },
     }}>
       {children}

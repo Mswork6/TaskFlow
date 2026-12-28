@@ -3,6 +3,7 @@
 @theme {
   --font-sans: "Inter Variable", system-ui, sans-serif;
   --color-workspace: #f3f8fc;
+  --color-column: #e9f2f8;
   --color-primary-text: #181a1d;
   --color-secondary-text: #536576;
   --color-line: #d3e1eb;
@@ -83,4 +84,49 @@
   .account-card dt { @apply text-xs leading-4 text-secondary-text; }
   .account-card dd { @apply mt-1 font-medium break-all; }
   .placeholder { @apply my-3 text-secondary-text; }
+  .workspace-actions { @apply ml-auto flex shrink-0 items-center gap-1 sm:gap-2; }
+  .board-members-button span { @apply hidden sm:inline; }
+  .board-content { @apply flex min-h-0 min-w-0 flex-1 flex-col; }
+  .board-empty { @apply grid content-start gap-3 overflow-auto p-4 text-secondary-text md:p-5; }
+  .board-feedback { @apply mx-4 mt-3 md:mx-5; }
+  .column-scroll { @apply flex min-h-0 min-w-0 flex-1 items-start gap-3 overflow-auto p-4 md:p-5; }
+  .board-column, .column-add { @apply basis-[86%] shrink-0 md:basis-[264px]; }
+  .board-column { @apply relative flex min-h-[240px] max-h-full flex-col rounded-lg border border-line bg-column p-2; }
+  .board-column[data-dragging="true"] { @apply z-20 border-focus shadow-sm; }
+  .board-column[data-drop-target="true"] { @apply border-focus bg-selected; }
+  .column-header { @apply flex shrink-0 items-center gap-1; }
+  .column-header h2 { @apply min-w-0 flex-1 truncate font-semibold; }
+  .column-header .icon-button { @apply md:size-8; }
+  .column-count { @apply text-xs text-secondary-text; }
+  .drag-handle { @apply touch-none cursor-grab active:cursor-grabbing; }
+  .column-cards { @apply grid min-h-0 gap-2 overflow-y-auto pt-2; }
+  .card-preview { @apply wrap-anywhere rounded-md border border-line bg-white px-3 py-2; }
+  .column-add { @apply min-w-0; }
+  .board-empty .column-add { @apply w-full max-w-[264px]; }
+
+  .button-danger { @apply bg-danger text-white hover:brightness-90; }
+  .danger-text { @apply text-danger; }
+  .dialog { @apply m-auto w-[calc(100%-2rem)] max-w-[424px] max-h-[calc(100%-2rem)] overflow-auto bg-white text-primary-text; }
+  .dialog::backdrop { background-color: rgb(24 26 29 / 32%); }
+  .dialog-header { @apply flex items-center justify-between gap-2 border-b border-line px-4 py-2; }
+  .dialog-header h2 { @apply text-lg leading-[26px] font-semibold; }
+  .dialog-content { @apply wrap-anywhere p-4; }
+  .form-stack { @apply grid gap-3; }
+  .dialog-actions { @apply flex flex-wrap justify-end gap-2; }
+  .board-types { @apply grid gap-2; }
+  .board-types legend { @apply pb-1 font-medium; }
+  .board-types label { @apply flex min-h-11 cursor-pointer items-start gap-2 rounded-md border border-line p-2 hover:bg-hover; }
+  .board-types label:has(:checked) { @apply border-focus bg-selected; }
+  .board-types input { @apply mt-1 accent-link; }
+  .board-types small, .member-list small { @apply block text-xs leading-4 text-secondary-text; }
+
+  .action-menu { @apply relative; }
+  .action-menu summary { @apply list-none; }
+  .action-menu summary::-webkit-details-marker { display: none; }
+  .action-menu-items { @apply absolute top-full right-0 z-30 grid min-w-44 rounded-lg border border-line bg-white p-1 shadow-sm; }
+  .action-menu-items button { @apply min-h-11 rounded-md px-3 text-left whitespace-nowrap hover:bg-hover md:min-h-9; }
+  .action-menu-items button:disabled { @apply cursor-default; }
+  .member-list { @apply grid gap-1; }
+  .member-list li { @apply flex items-center justify-between gap-2 border-b border-line py-2; }
+  .member-list li > div { @apply min-w-0 wrap-anywhere; }
 }

@@ -16,3 +16,23 @@ export interface BoardSummary {
   role: 'owner' | 'member'
   created_at: string
 }
+
+export interface Column {
+  id: string
+  board_id: string
+  name: string
+  position: number
+}
+
+export interface BoardColumn extends Column {
+  cards: { id: string; task: { title: string } }[]
+}
+
+export interface BoardDetail extends BoardSummary {
+  columns: BoardColumn[]
+}
+
+export interface BoardMembers {
+  owner: User
+  members: User[]
+}
