@@ -1,7 +1,7 @@
 from collections.abc import Collection
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, delete, select, update
+from sqlalchemy import ColumnElement, Select, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
@@ -15,14 +15,21 @@ async def lock_board_task_graph(
     tasks_on_board = select(TaskPlacement.task_id).where(TaskPlacement.board_id == board_id)
     if column_id is not None:
         tasks_on_board = tasks_on_board.where(TaskPlacement.column_id == column_id)
-    related_boards = select(TaskPlacement.board_id).where(TaskPlacement.task_id.in_(tasks_on_board))
+    return await lock_task_graph(session, tasks_on_board, required_boards={board_id})
+
+
+async def lock_task_graph(
+    session: AsyncSession, affected_tasks: Select[tuple[UUID]], *,
+    required_boards: Collection[UUID] = (),
+) -> set[UUID]:
+    related_boards = select(TaskPlacement.board_id).where(TaskPlacement.task_id.in_(affected_tasks))
 
     for _ in range(3):
-        board_ids = set(await session.scalars(related_boards)) | {board_id}
+        board_ids = set(await session.scalars(related_boards)).union(required_boards)
         savepoint = await session.begin_nested()
         locked_boards = await lock_boards(session, board_ids)
         task_ids = set(await session.scalars(
-            select(Task.id).where(Task.id.in_(tasks_on_board)).order_by(Task.id).with_for_update()
+            select(Task.id).where(Task.id.in_(affected_tasks)).order_by(Task.id).with_for_update()
         ))
         if set(await session.scalars(related_boards)) <= locked_boards:
             await savepoint.commit()

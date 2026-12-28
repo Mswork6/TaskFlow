@@ -11,6 +11,7 @@ from app.api.auth import router as auth_router
 from app.api.boards import router as boards_router
 from app.api.columns import router as columns_router
 from app.api.health import router as health_router
+from app.api.tasks import router as tasks_router
 from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.database import engine
@@ -45,6 +46,7 @@ app.include_router(auth_router, prefix="/api/v1")
 app.include_router(account_router, prefix="/api/v1")
 app.include_router(boards_router, prefix="/api/v1")
 app.include_router(columns_router, prefix="/api/v1")
+app.include_router(tasks_router, prefix="/api/v1")
 app.add_route(MCP_PATH, AuthenticatedMcp(), include_in_schema=False)
 
 
@@ -76,8 +78,8 @@ async def protect_error_responses(
         # Database and validation exceptions can embed raw credentials or SQL parameters.
         logger.error("Unhandled request error (%s)", type(error).__name__)
         response = error_response(ApiError(500, "internal_error", "Internal server error."))
-    if request.url.path == "/api/v1/boards" or request.url.path.startswith(
-        ("/api/v1/auth/", "/api/v1/account/", "/api/v1/boards/", "/api/v1/columns/")
+    if request.url.path in {"/api/v1/boards", "/api/v1/tasks", "/api/v1/inbox"} or request.url.path.startswith(
+        ("/api/v1/auth/", "/api/v1/account/", "/api/v1/boards/", "/api/v1/columns/", "/api/v1/tasks/")
     ):
         response.headers["Cache-Control"] = "no-store"
     return response
