@@ -1,12 +1,86 @@
 @import "tailwindcss";
 
 @theme {
+  --font-sans: "Inter Variable", system-ui, sans-serif;
   --color-workspace: #f3f8fc;
   --color-primary-text: #181a1d;
+  --color-secondary-text: #536576;
+  --color-line: #d3e1eb;
+  --color-input-line: #879baa;
+  --color-focus: #287db5;
+  --color-link: #216a99;
+  --color-link-hover: #19577f;
+  --color-selected: #e1eff9;
+  --color-hover: #f0f5f9;
+  --color-danger: #a12f35;
+  --color-danger-bg: #fceeef;
+  --color-success: #267044;
 }
 
 @layer base {
-  body {
-    @apply bg-workspace text-primary-text;
-  }
+  body { @apply bg-workspace text-primary-text font-sans text-sm leading-5; }
+  h1 { @apply text-xl leading-7 font-semibold; }
+  button { @apply cursor-pointer; }
+  button:disabled { @apply cursor-wait opacity-65; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-focus; }
+}
+
+@layer components {
+  .surface { @apply rounded-lg border border-line bg-white; }
+  .button, .icon-button, .text-button { @apply motion-safe:transition-colors motion-safe:duration-150; }
+  .button { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-3 py-2 font-medium md:min-h-10; }
+  .button-primary { @apply bg-link text-white hover:bg-link-hover; }
+  .button-secondary { @apply border border-line bg-white hover:bg-hover; }
+  .icon-button { @apply grid size-11 shrink-0 place-items-center rounded-md text-secondary-text hover:bg-hover md:size-10; }
+  .button svg, .icon-button svg, .nav-entry svg { @apply size-[18px] shrink-0; }
+  .text-button, .auth-switch a { @apply font-medium text-link underline underline-offset-2 hover:text-link-hover; }
+  .text-button { @apply min-h-11 md:min-h-9; }
+  .inline-notice, .error-notice, .success { @apply rounded-md px-3 py-2; }
+  .inline-notice { @apply bg-selected text-primary-text; }
+  .error-notice { @apply bg-danger-bg text-danger; }
+  .success { @apply bg-hover text-success; }
+
+  .auth-layout { @apply grid min-h-dvh place-items-center px-4 py-6; }
+  .auth-card { @apply grid w-full max-w-96 gap-4 p-6 sm:p-8; }
+  .auth-form { @apply grid gap-4; }
+  .field { @apply grid gap-1.5; }
+  .field label { @apply font-medium; }
+  .field input { @apply min-h-11 w-full rounded-md border border-input-line bg-white px-3 md:min-h-10; }
+  .field input[aria-invalid="true"] { @apply border-danger; }
+  .field-error { @apply text-[13px] leading-[18px] text-danger; }
+  .password-input { @apply relative; }
+  .password-input input { @apply pr-12; }
+  .password-input button { @apply absolute inset-y-0 right-0; }
+  .auth-switch { @apply text-secondary-text; }
+  .auth-switch a { @apply inline-flex min-h-11 items-center md:min-h-0; }
+
+  .app-shell { @apply flex h-dvh min-w-0; }
+  .desktop-sidebar { @apply hidden w-[228px] shrink-0 border-r border-line md:block; }
+  .sidebar { @apply flex h-full min-h-0 w-full flex-col bg-white; }
+  .sidebar-scroll { @apply flex-1 overflow-y-auto px-3 py-3; }
+  .nav-group { @apply mt-4; }
+  .nav-group h2 { @apply px-3 pb-1 text-xs leading-4 font-medium text-secondary-text; }
+  .nav-entry { @apply flex min-h-11 min-w-0 items-center gap-2 rounded-md border-l-2 border-transparent px-2.5 text-primary-text hover:bg-hover md:min-h-9; }
+  .nav-entry svg { @apply text-secondary-text; }
+  .nav-entry span { @apply truncate; }
+  .nav-entry[aria-current="page"] { @apply border-focus bg-selected font-semibold text-link; }
+  .nav-entry[aria-current="page"] svg { @apply text-link; }
+  .sidebar-footer { @apply border-t border-line px-3 py-3; }
+  .sidebar-email, .sidebar-status { @apply px-3 text-xs leading-4 text-secondary-text; }
+  .sidebar-email { @apply mt-2 truncate; }
+  .sidebar-status { @apply mt-3; }
+
+  .workspace { @apply flex min-w-0 flex-1 flex-col; }
+  .workspace-header { @apply flex h-16 shrink-0 items-center gap-2 border-b border-line bg-white px-3 md:px-5; }
+  .workspace-header h1 { @apply truncate; }
+  .workspace-content { @apply flex-1 overflow-auto p-4 md:p-5; }
+  .mobile-menu { @apply md:hidden; }
+  .navigation-drawer { @apply m-0 h-dvh max-h-none w-[min(284px,calc(100vw-44px))] max-w-none bg-white text-primary-text; }
+  .navigation-drawer::backdrop { background-color: rgb(24 26 29 / 32%); }
+  .drawer-body { @apply flex h-full flex-col; }
+  .drawer-header { @apply flex h-16 shrink-0 items-center justify-end border-b border-line px-3; }
+  .account-card { @apply grid max-w-md gap-4 p-4; }
+  .account-card dt { @apply text-xs leading-4 text-secondary-text; }
+  .account-card dd { @apply mt-1 font-medium break-all; }
+  .placeholder { @apply my-3 text-secondary-text; }
 }
