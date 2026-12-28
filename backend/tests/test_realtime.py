@@ -1,7 +1,9 @@
 import json
 from asyncio import Event, TaskGroup, timeout
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from threading import Event as ThreadEvent
 from uuid import uuid4
 
 import anyio
@@ -15,6 +17,7 @@ from app.main import app
 from app.core.config import get_settings
 from app.core.security import SESSION_COOKIE
 from app.realtime import connections, events as broker
+from app.realtime import websocket as websocket_route
 from test_boards import BOARDS, create_board, invite, new_user
 from test_columns import create_column
 from test_mcp import issue_token
@@ -87,6 +90,45 @@ def test_socket_authentication_expiry_logout_and_cleanup(client, new_user):
         assert client.post("/api/v1/auth/logout", headers=headers).status_code == 204
         assert receive(first)["code"] == receive(second)["code"] == 1008
         silent(other)
+    assert not connections.connections
+
+
+def test_logout_closes_pending_handshake_for_its_session_only(client, new_user, monkeypatch):
+    user, headers = new_user()
+    independent = headers | {"Cookie": jwt_header(user["id"], 120)}
+    paused = ThreadEvent()
+    resume = Event()
+    session_factory = websocket_route.SessionLocal
+
+    @asynccontextmanager
+    async def pause_after_user_lookup():
+        async with session_factory() as session:
+            yield session
+        paused.set()
+        await resume.wait()
+
+    def connect_pending():
+        with pytest.raises(WebSocketDisconnect) as denied:
+            with client.websocket_connect("/ws", headers=headers):
+                pytest.fail("A handshake started before logout was accepted after logout")
+        assert denied.value.code == 1008
+
+    with (
+        client.websocket_connect("/ws", headers=headers) as active,
+        client.websocket_connect("/ws", headers=independent) as other,
+        ThreadPoolExecutor(max_workers=1) as worker,
+    ):
+        monkeypatch.setattr(websocket_route, "SessionLocal", pause_after_user_lookup)
+        handshake = worker.submit(connect_pending)
+        try:
+            assert paused.wait(timeout=5)
+            assert client.post("/api/v1/auth/logout", headers=headers).status_code == 204
+            assert receive(active)["code"] == 1008
+        finally:
+            client.portal.call(resume.set)
+        handshake.result(timeout=5)
+        create_board(client, independent, "personal")
+        events(other, LISTS)
     assert not connections.connections
 
 

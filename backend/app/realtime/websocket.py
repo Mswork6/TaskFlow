@@ -27,16 +27,17 @@ async def notifications(socket: WebSocket) -> None:
     if web_session is None:
         await socket.close(code=1008)
         return
-    async with SessionLocal() as session:
-        exists = await session.get(User, web_session.user_id) is not None
-    if not exists or web_session.expires_at <= time():
-        await socket.close(code=1008)
-        return
-
-    await socket.accept()
+    # Track the handshake before yielding so logout can close it by session ID.
     connection = connections.Connection(socket, web_session)
     connections.add(connection)
     try:
+        async with SessionLocal() as session:
+            exists = await session.get(User, web_session.user_id) is not None
+        if not exists:
+            await connections.close(connection)
+            return
+        if not await connections.accept(connection):
+            return
         async with timeout(max(0, web_session.expires_at - time())):
             while (await socket.receive())["type"] != "websocket.disconnect":
                 pass

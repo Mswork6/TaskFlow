@@ -13,6 +13,7 @@ class Connection:
     socket: WebSocket
     session: WebSession
     lock: Lock = field(default_factory=Lock)
+    accepted: bool = False
 
 
 connections: dict[UUID, set[Connection]] = {}
@@ -39,6 +40,20 @@ async def _close_socket(connection: Connection, code: int) -> None:
         pass
 
 
+async def accept(connection: Connection) -> bool:
+    async with connection.lock:
+        if connection not in connections.get(connection.session.user_id, ()):
+            return False
+        if connection.session.expires_at <= time():
+            discard(connection)
+            await _close_socket(connection, 1008)
+            return False
+        async with timeout(0.5):
+            await connection.socket.accept()
+        connection.accepted = True
+        return True
+
+
 async def close(connection: Connection, code: int = 1008) -> None:
     async with connection.lock:
         if connection in connections.get(connection.session.user_id, ()):
@@ -55,6 +70,8 @@ async def close_session(session: WebSession) -> None:
 
 async def send(user_ids: set[UUID], event: dict[str, str]) -> None:
     async def deliver(connection: Connection) -> None:
+        if not connection.accepted:
+            return
         async with connection.lock:
             if connection not in connections.get(connection.session.user_id, ()):
                 return
