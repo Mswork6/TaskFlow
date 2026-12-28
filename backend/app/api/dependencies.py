@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.errors import ApiError
-from app.core.security import SESSION_COOKIE, read_session_token
+from app.core.security import SESSION_COOKIE, parse_bearer_token, read_session_token
 from app.database import get_db_session
 from app.models import User
 from app.services.api_tokens import authenticate_api_token
@@ -56,8 +56,8 @@ async def get_actor(
 ) -> Actor:
     authorization = request.headers.getlist("authorization")
     if authorization:
-        scheme, _, token = authorization[0].partition(" ")
-        if len(authorization) == 1 and scheme.lower() == "bearer":
+        token = parse_bearer_token(authorization)
+        if token is not None:
             user = await authenticate_api_token(
                 session, token, for_mutation=request.method not in READ_ONLY_METHODS
             )

@@ -9,16 +9,23 @@ from fastapi.responses import JSONResponse
 from app.api.account import router as account_router
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
+from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.database import engine
+from app.mcp.server import MCP_PATH, AuthenticatedMcp, create_mcp_server
 
 logger = getLogger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    mcp_server = create_mcp_server(settings)
+    app.state.mcp_origin = settings.app_origin
+    app.state.mcp_app = mcp_server.streamable_http_app()
     try:
-        yield
+        async with mcp_server.session_manager.run():
+            yield
     finally:
         await engine.dispose()
 
@@ -34,6 +41,7 @@ app = FastAPI(
 app.include_router(health_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(account_router, prefix="/api/v1")
+app.add_route(MCP_PATH, AuthenticatedMcp(), include_in_schema=False)
 
 
 def error_response(error: ApiError) -> JSONResponse:

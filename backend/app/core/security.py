@@ -63,3 +63,10 @@ def read_session_token(token: str, settings: Settings) -> UUID | None:
 
 def hash_api_token(token: str) -> str:
     return sha256(token.encode("ascii")).hexdigest()
+
+
+def parse_bearer_token(authorization: list[str]) -> str | None:
+    if len(authorization) != 1:
+        return None
+    scheme, _, token = authorization[0].partition(" ")
+    return token if scheme.lower() == "bearer" and token else None

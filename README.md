@@ -26,6 +26,56 @@ PostgreSQL хранит данные в томе `postgres_data`. При ста�
 
 Для локального HTTP используется `APP_ENVIRONMENT=development`. По умолчанию Compose настраивает origin `http://127.0.0.1:8080` с учётом `WEB_PORT`. Если `JWT_SECRET` пуст, backend генерирует ключ при запуске, поэтому после перезапуска нужно войти снова. Для публичного развёртывания задайте `APP_ENVIRONMENT=production`, точный HTTPS-origin и случайный `JWT_SECRET` длиной от 32 байт. В этом режиме Cookie обязательно получает флаг Secure.
 
+## MCP
+
+Локальный адрес Streamable HTTP — [http://127.0.0.1:8080/mcp](http://127.0.0.1:8080/mcp). MCP использует официальный Python SDK `mcp==1.30.0` в режиме stateless с JSON-ответами. На каждом запросе сервер проверяет `Authorization: Bearer`. Переданный `Origin` должен совпадать с `APP_ORIGIN`.
+
+Войдите через [Swagger UI](http://127.0.0.1:8080/api/v1/docs) и выпустите персональный токен запросом `POST /api/v1/account/api-token`. Скопируйте поле `token` из ответа. Для локальной проверки в PowerShell 7 загрузите его в переменную окружения текущей оболочки.
+
+```powershell
+$env:TASKFLOW_MCP_TOKEN = Read-Host -MaskInput 'Персональный токен TaskFlow'
+```
+
+В режиме `development` инструмент `check_connection` возвращает `connected: true` и `user_id`. Сравните `user_id` с полем `id` из `GET /api/v1/auth/me`. В production диагностический инструмент не регистрируется.
+
+### Codex CLI
+
+```powershell
+codex mcp add taskflow --url http://127.0.0.1:8080/mcp --bearer-token-env-var TASKFLOW_MCP_TOKEN
+codex mcp list
+codex
+```
+
+Эквивалентная запись в пользовательском `config.toml` Codex.
+
+```toml
+[mcp_servers.taskflow]
+url = "http://127.0.0.1:8080/mcp"
+bearer_token_env_var = "TASKFLOW_MCP_TOKEN"
+```
+
+В сессии попросите вызвать `check_connection` сервера `taskflow` и вывести результат. [Документация Codex CLI](https://developers.openai.com/codex/mcp)
+
+### Claude Code
+
+```powershell
+'{"type":"http","url":"http://127.0.0.1:8080/mcp","headers":{"Authorization":"Bearer ${TASKFLOW_MCP_TOKEN}"}}' |
+  claude mcp add-json --scope local taskflow -
+claude mcp list
+```
+
+Действующий токен даёт статус `Connected`. Чтобы проверить вызов инструмента из диалога, войдите в Claude Code командой `claude auth login`, запустите `claude` и попросите вызвать `check_connection` у `taskflow`. После перевыпуска токена обновите переменную и перезапустите клиент из той же оболочки. [Документация Claude Code](https://code.claude.com/docs/en/mcp)
+
+### Результаты проверки
+
+| Клиент | Проверка через локальный Caddy |
+| --- | --- |
+| MCP Python SDK 1.30.0 | Инициализация, список инструментов и вызов `check_connection` с ожидаемым идентификатором пользователя. Тесты также проверяют отказ при отзыве и перевыпуске токена в уже открытом клиенте. |
+| Codex CLI 0.180.0-alpha.5.1 | Через встроенный `app-server` обнаружил и вызвал `check_connection` с персональным Bearer-токеном. |
+| Claude Code 2.1.358 | `claude mcp list` подтвердил реальное подключение с активным токеном и отказ после его отзыва. Для вызова инструмента из диалога требуется вход в Claude Code. Этот сценарий остаётся непроверенным. |
+
+Проверки выполнены на локальном HTTP. Публичный HTTPS и рабочие инструменты досок и задач относятся к дальнейшим этапам.
+
 ## Интеграционные тесты
 
 Запустите из корня проекта в PowerShell. Отдельный проект Compose создаёт базу `taskflow_test` и свой том PostgreSQL.
