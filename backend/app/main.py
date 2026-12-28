@@ -17,6 +17,7 @@ from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.database import engine
 from app.mcp.server import MCP_PATH, AuthenticatedMcp, create_mcp_session_manager
+from app.realtime.websocket import router as websocket_router
 
 logger = getLogger(__name__)
 
@@ -49,6 +50,7 @@ app.include_router(boards_router, prefix="/api/v1")
 app.include_router(columns_router, prefix="/api/v1")
 app.include_router(placements_router, prefix="/api/v1")
 app.include_router(tasks_router, prefix="/api/v1")
+app.include_router(websocket_router)
 app.add_route(MCP_PATH, AuthenticatedMcp(), include_in_schema=False)
 
 

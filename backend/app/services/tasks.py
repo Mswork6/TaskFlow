@@ -5,10 +5,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
 from app.models import Board, Task, TaskPlacement, User
+from app.realtime.events import Changes, commit_changes
 from app.schemas.tasks import CreateTask, CreateTaskData, TaskChanges, TaskResponse, UpdateTaskData
 from app.services.board_access import board_access_filter, lock_boards, require_board_access
 from app.services.columns import require_column_on_board
-from app.services.placement_integrity import compact_placement_columns, lock_task_graph, remove_placements
+from app.services.placement_integrity import compact_placement_columns, lock_task_graph, remove_placements, task_board_ids
 from app.services.task_queries import get_task
 
 
@@ -72,7 +73,8 @@ async def create_task(session: AsyncSession, user_id: UUID, data: CreateTask | C
         ))
     await session.flush()
     result = await get_task(session, task.id, user_id)
-    await session.commit()
+    changes = Changes(inboxes={user_id}) if board_id is None else Changes(boards={board_id})
+    await commit_changes(session, changes)
     return result
 
 
@@ -118,7 +120,10 @@ async def update_task(
             setattr(task, field, changes[field])
     await session.flush()
     result = await get_task(session, task_id, user_id)
-    await session.commit()
+    notifications = Changes(inboxes={user_id}) if task.is_inbox else Changes(
+        boards=await task_board_ids(session, {task_id})
+    )
+    await commit_changes(session, notifications)
     return result
 
 
@@ -135,8 +140,10 @@ async def delete_task(
         raise ApiError(400, "confirmation_required", "Set confirm=true to delete this task.")
     if task.is_inbox:
         await session.delete(task)
+        changes = Changes(inboxes={user_id})
     else:
         column_ids = {placement.column_id for placement in current.placements}
         await remove_placements(session, TaskPlacement.task_id == task_id)
         await compact_placement_columns(session, column_ids)
-    await session.commit()
+        changes = Changes(boards={placement.board_id for placement in current.placements})
+    await commit_changes(session, changes)

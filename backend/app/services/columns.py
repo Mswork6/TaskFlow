@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
 from app.models import Board, Column, TaskPlacement
+from app.realtime.events import Changes, commit_changes
 from app.services.board_access import board_access_filter, board_not_found, lock_boards, require_board_access
 from app.services.placement_integrity import lock_board_task_graph, remove_placements
 
@@ -69,7 +70,7 @@ async def create_column(
     column = Column(board_id=board_id, name=name)
     _insert_column(columns, column, len(columns) if position is None else position)
     session.add(column)
-    await session.commit()
+    await commit_changes(session, Changes(boards={board_id}))
     return column
 
 
@@ -86,7 +87,7 @@ async def update_column(
         _insert_column(columns, column, position)
     if name is not None:
         column.name = name
-    await session.commit()
+    await commit_changes(session, Changes(boards={board_id}))
     return column
 
 
@@ -98,7 +99,9 @@ async def delete_column(
         raise ApiError(400, "confirmation_required", "Set confirm=true to delete this column.")
     await lock_board_task_graph(session, board_id, column_id=column_id)
     column = await require_column_access(session, column_id, user_id)
-    await remove_placements(session, TaskPlacement.column_id == column_id)
+    remaining, changed = await remove_placements(session, TaskPlacement.column_id == column_id)
     await session.delete(column)
     _set_positions(await _ordered_columns(session, board_id))
-    await session.commit()
+    await commit_changes(session, Changes(
+        boards={board_id} | changed, placement_board=board_id, other_boards=remaining - {board_id},
+    ))

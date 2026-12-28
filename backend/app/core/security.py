@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from secrets import token_urlsafe
+from typing import NamedTuple
 from uuid import UUID, uuid4
 
 import jwt
@@ -48,7 +49,13 @@ def issue_session_token(user_id: UUID, settings: Settings) -> str:
     )
 
 
-def read_session_token(token: str, settings: Settings) -> UUID | None:
+class WebSession(NamedTuple):
+    user_id: UUID
+    session_id: str
+    expires_at: int
+
+
+def read_web_session(token: str, settings: Settings) -> WebSession | None:
     try:
         claims = jwt.decode(
             token,
@@ -56,9 +63,14 @@ def read_session_token(token: str, settings: Settings) -> UUID | None:
             algorithms=[JWT_ALGORITHM],
             options={"require": ["sub", "iat", "exp", "jti"]},
         )
-        return UUID(claims["sub"])
+        return WebSession(UUID(claims["sub"]), claims["jti"], int(claims["exp"]))
     except (jwt.InvalidTokenError, TypeError, ValueError, OverflowError):
         return None
+
+
+def read_session_token(token: str, settings: Settings) -> UUID | None:
+    session = read_web_session(token, settings)
+    return session.user_id if session else None
 
 
 def hash_api_token(token: str) -> str:

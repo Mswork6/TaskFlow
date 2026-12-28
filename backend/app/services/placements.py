@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
 from app.models import Board, Task, TaskPlacement
+from app.realtime.events import Changes, commit_changes
 from app.services.board_access import board_access_filter, require_board_access
 from app.services.columns import require_column_on_board
 from app.services.placement_integrity import (
@@ -13,6 +14,7 @@ from app.services.placement_integrity import (
     ordered_placements,
     remove_placements,
     renumber_placements,
+    task_board_ids,
 )
 from app.services.tasks import lock_accessible_task
 
@@ -70,7 +72,13 @@ async def add_placement(
     session.add(placement)
     if task.is_inbox:
         task.is_inbox = False
-    await session.commit()
+        changes = Changes(boards={board_id}, inboxes={user_id})
+    else:
+        changes = Changes(
+            boards={board_id}, placement_board=board_id,
+            other_boards=(await task_board_ids(session, {task_id})) - {board_id},
+        )
+    await commit_changes(session, changes)
     return placement
 
 
@@ -89,7 +97,7 @@ async def move_placement(
         _insert(target, placement, position)
         placement.column_id = column_id
         renumber_placements(source)
-    await session.commit()
+    await commit_changes(session, Changes(boards={placement.board_id}))
     return placement
 
 
@@ -100,6 +108,9 @@ async def delete_placement(
     if not confirmed:
         raise ApiError(400, "confirmation_required", "Set confirm=true to delete this placement.")
     column_id = placement.column_id
-    await remove_placements(session, TaskPlacement.id == placement_id)
+    board_id = placement.board_id
+    remaining, changed = await remove_placements(session, TaskPlacement.id == placement_id)
     await compact_placement_columns(session, {column_id})
-    await session.commit()
+    await commit_changes(session, Changes(
+        boards={board_id} | changed, placement_board=board_id, other_boards=remaining - {board_id},
+    ))

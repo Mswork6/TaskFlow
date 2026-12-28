@@ -6,6 +6,7 @@ from sqlalchemy.orm import aliased
 
 from app.core.errors import ApiError
 from app.models import Board, BoardMember, User
+from app.realtime.events import Changes, commit_changes
 from app.services.board_access import (
     board_access_filter,
     board_not_found,
@@ -53,7 +54,7 @@ async def invite_member(
             raise ApiError(409, "make_shared_confirmation_required", "Confirm making this board shared.")
         board.type = "shared"
     session.add(BoardMember(board_id=board_id, user_id=invitee.id))
-    await session.commit()
+    await commit_changes(session, Changes(boards={board_id}, board_lists={invitee.id}))
     return invitee
 
 
@@ -80,5 +81,5 @@ async def remove_member(session: AsyncSession, board_id: UUID, actor_id: UUID, m
     )
     if removed_member_id is None:
         raise ApiError(404, "member_not_found", "Board member not found.")
-    await clear_inaccessible_assignees(session, task_ids, assignee_id=member_id)
-    await session.commit()
+    changed = await clear_inaccessible_assignees(session, task_ids, assignee_id=member_id)
+    await commit_changes(session, Changes(boards={board_id} | changed, board_lists={member_id}))

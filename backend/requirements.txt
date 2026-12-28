@@ -11,3 +11,4 @@ PyJWT==2.15.1
 SQLAlchemy==2.0.43
 sse-starlette==3.0.3
 uvicorn==0.35.0
+websockets==15.0.1

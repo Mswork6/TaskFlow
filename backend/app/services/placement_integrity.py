@@ -44,10 +44,10 @@ async def lock_task_graph(
 
 async def clear_inaccessible_assignees(
     session: AsyncSession, task_ids: Collection[UUID], *, assignee_id: UUID | None = None
-) -> None:
+) -> set[UUID]:
     """Clear assignments using all placements. The caller holds the board and task locks."""
     if not task_ids:
-        return
+        return set()
     accessible_placement = (
         select(1)
         .select_from(TaskPlacement)
@@ -61,21 +61,33 @@ async def clear_inaccessible_assignees(
     )
     if assignee_id is not None:
         statement = statement.where(Task.assignee_id == assignee_id)
-    await session.execute(statement.values(assignee_id=None))
+    changed = set(await session.scalars(statement.values(assignee_id=None).returning(Task.id)))
+    return await task_board_ids(session, changed)
 
 
-async def remove_placements(session: AsyncSession, placement_filter: ColumnElement[bool]) -> None:
+async def task_board_ids(session: AsyncSession, task_ids: Collection[UUID]) -> set[UUID]:
+    if not task_ids:
+        return set()
+    return set(await session.scalars(
+        select(TaskPlacement.board_id).where(TaskPlacement.task_id.in_(task_ids)).distinct()
+    ))
+
+
+async def remove_placements(
+    session: AsyncSession, placement_filter: ColumnElement[bool],
+) -> tuple[set[UUID], set[UUID]]:
     """Remove selected cards and reconcile their tasks under the caller's board and task locks."""
     task_ids = set(await session.scalars(
         delete(TaskPlacement).where(placement_filter).returning(TaskPlacement.task_id)
     ))
     if not task_ids:
-        return
+        return set(), set()
     remaining_placement = select(1).where(TaskPlacement.task_id == Task.id).exists()
     await session.execute(
         delete(Task).where(Task.id.in_(task_ids), Task.is_inbox.is_(False), ~remaining_placement)
     )
-    await clear_inaccessible_assignees(session, task_ids)
+    changed_boards = await clear_inaccessible_assignees(session, task_ids)
+    return await task_board_ids(session, task_ids), changed_boards
 
 
 async def ordered_placements(

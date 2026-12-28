@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 
 from app.api.dependencies import AppSettings, DbSession, WebActor, require_csrf, require_json
 from app.core.errors import ApiError, api_errors
-from app.core.security import SESSION_COOKIE, SESSION_LIFETIME, issue_session_token
+from app.core.security import SESSION_COOKIE, SESSION_LIFETIME, issue_session_token, read_web_session
+from app.realtime.connections import close_session
 from app.schemas.auth import Credentials, UserResponse
 from app.services.auth import authenticate_password, register_user
 
@@ -55,7 +56,10 @@ async def current_user(actor: WebActor) -> UserResponse:
 
 
 @router.post("/logout", status_code=204, responses=api_errors(401, 403))
-async def logout(_actor: WebActor, settings: AppSettings) -> Response:
+async def logout(request: Request, _actor: WebActor, settings: AppSettings) -> Response:
+    session = read_web_session(request.cookies.get(SESSION_COOKIE, ""), settings)
+    if session is not None:
+        await close_session(session)
     response = Response(status_code=204)
     response.delete_cookie(
         SESSION_COOKIE, path="/", httponly=True, secure=settings.secure_cookie, samesite="lax"
