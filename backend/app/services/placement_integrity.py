@@ -9,8 +9,12 @@ from app.models import Board, Task, TaskPlacement
 from app.services.board_access import board_access_filter, lock_boards
 
 
-async def lock_board_task_graph(session: AsyncSession, board_id: UUID) -> set[UUID]:
+async def lock_board_task_graph(
+    session: AsyncSession, board_id: UUID, *, column_id: UUID | None = None
+) -> set[UUID]:
     tasks_on_board = select(TaskPlacement.task_id).where(TaskPlacement.board_id == board_id)
+    if column_id is not None:
+        tasks_on_board = tasks_on_board.where(TaskPlacement.column_id == column_id)
     related_boards = select(TaskPlacement.board_id).where(TaskPlacement.task_id.in_(tasks_on_board))
 
     for _ in range(3):

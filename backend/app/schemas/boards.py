@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from app.schemas.auth import NormalizedEmail, UserResponse
+from app.schemas.columns import ColumnResponse
 
 BoardType = Literal["personal", "shared"]
 BoardName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -61,11 +62,7 @@ class BoardCard(BaseModel):
     task: CardTask
 
 
-class BoardColumn(BaseModel):
-    id: UUID
-    board_id: UUID
-    name: str
-    position: int
+class BoardColumn(ColumnResponse):
     cards: list[BoardCard]
 
 
