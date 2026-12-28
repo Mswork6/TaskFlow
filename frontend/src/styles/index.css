@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+@theme {
+  --color-workspace: #f3f8fc;
+  --color-primary-text: #181a1d;
+}
+
+@layer base {
+  body {
+    @apply bg-workspace text-primary-text;
+  }
+}
