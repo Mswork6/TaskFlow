@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import Depends, Header, Request, Security
-from fastapi.security import APIKeyCookie
+from fastapi.security import APIKeyCookie, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
@@ -23,6 +23,14 @@ SessionCookie = Annotated[
     str | None, Security(APIKeyCookie(name=SESSION_COOKIE, scheme_name="WebSession", auto_error=False))
 ]
 READ_ONLY_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+class PersonalBearer(HTTPBearer):
+    async def __call__(self, request: Request) -> str | None:
+        return parse_bearer_token(request.headers.getlist("authorization"))
+
+
+BearerToken = Annotated[str | None, Security(PersonalBearer(scheme_name="PersonalToken", auto_error=False))]
 
 
 @dataclass(frozen=True)
@@ -47,16 +55,15 @@ def require_json(request: Request) -> None:
         raise ApiError(400, "expected_json", "Content-Type must be application/json.")
 
 
-async def get_actor(
+async def _authenticate_actor(
     request: Request,
-    session: DbSession,
-    settings: AppSettings,
-    cookie: SessionCookie,
-    requested_with: CsrfHeader = None,
+    session: AsyncSession,
+    settings: Settings,
+    cookie: str | None,
+    token: str | None,
+    requested_with: str | None,
 ) -> Actor:
-    authorization = request.headers.getlist("authorization")
-    if authorization:
-        token = parse_bearer_token(authorization)
+    if "authorization" in request.headers:
         if token is not None:
             user = await authenticate_api_token(
                 session, token, for_mutation=request.method not in READ_ONLY_METHODS
@@ -76,10 +83,30 @@ async def get_actor(
     return Actor(user.id, user.email, "cookie")
 
 
-def require_web_actor(actor: Annotated[Actor, Depends(get_actor)]) -> Actor:
+async def get_actor(
+    request: Request,
+    session: DbSession,
+    settings: AppSettings,
+    cookie: SessionCookie,
+    token: BearerToken,
+    requested_with: CsrfHeader = None,
+) -> Actor:
+    return await _authenticate_actor(request, session, settings, cookie, token, requested_with)
+
+
+async def require_web_actor(
+    request: Request,
+    session: DbSession,
+    settings: AppSettings,
+    cookie: SessionCookie,
+    requested_with: CsrfHeader = None,
+) -> Actor:
+    token = parse_bearer_token(request.headers.getlist("authorization"))
+    actor = await _authenticate_actor(request, session, settings, cookie, token, requested_with)
     if actor.method != "cookie":
         raise ApiError(403, "web_session_required", "This operation requires a web session.")
     return actor
 
 
 WebActor = Annotated[Actor, Depends(require_web_actor)]
+ApiActor = Annotated[Actor, Depends(get_actor)]
