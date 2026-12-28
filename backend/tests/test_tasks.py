@@ -8,7 +8,7 @@ from sqlalchemy import func, select, text, update
 from app.database import SessionLocal
 from app.main import app
 from app.models import Task, TaskPlacement
-from app.services import tasks
+from app.services import task_queries, tasks
 from app.services.board_access import lock_boards
 from app.services.board_members import remove_member
 from app.services.boards import delete_board
@@ -202,6 +202,79 @@ def test_search_unique_pages_filter_and_literal_match(client, new_user):
     client.portal.call(tie_timestamps)
     tied = client.get(TASKS, params={"q": "percent"}, headers=headers).json()
     assert [item["id"] for item in tied["items"]] == [str(task_id) for task_id in sorted(task_ids)]
+
+
+@pytest.mark.parametrize("detail", [True, False], ids=["detail", "search"])
+def test_stale_distributed_task_candidate_is_revoked_before_hydration(
+    client, new_user, monkeypatch, detail
+):
+    owner, owner_headers = new_user()
+    member, member_headers = new_user()
+    board = create_board(client, owner_headers)
+    column = create_column(client, board, owner_headers, "Private after revocation")
+    assert invite(client, board, member, owner_headers).status_code == 201
+    survivor = create_task(client, member_headers, "Member inbox")
+    hidden = create_task(
+        client, owner_headers, "Formerly visible task", column,
+        description="Formerly visible details", assignee_id=owner["id"],
+    )
+    original = task_queries._read_tasks
+    resumed = False
+
+    async def hydrate_after_revocation(session, user_id, task_ids):
+        nonlocal resumed
+        cached_ids = list(await session.scalars(task_ids))
+        assert UUID(hidden["id"]) in cached_ids
+        if not detail:
+            assert cached_ids == [UUID(hidden["id"]), UUID(survivor["id"])]
+        async with SessionLocal() as other_session:
+            await remove_member(other_session, UUID(board["id"]), UUID(owner["id"]), UUID(member["id"]))
+        resumed = True
+        return await original(session, user_id, select(Task.id).where(Task.id.in_(cached_ids)))
+
+    monkeypatch.setattr(task_queries, "_read_tasks", hydrate_after_revocation)
+    if detail:
+        response = client.get(f"{TASKS}/{hidden['id']}", headers=member_headers)
+        assert response.status_code == 404
+        assert response.json()["code"] == "task_not_found"
+    else:
+        response = client.get(TASKS, params={"limit": 1}, headers=member_headers)
+        assert response.status_code == 200
+        assert response.json() == {"items": [survivor], "limit": 1, "offset": 0, "has_more": False}
+    assert resumed
+    for value in (hidden["id"], hidden["title"], hidden["description"], owner["id"], owner["email"]):
+        assert value not in response.text
+
+
+def test_pagination_recalculates_page_and_has_more_when_membership_changes(client, new_user, monkeypatch):
+    owner, owner_headers = new_user()
+    member, member_headers = new_user()
+    board = create_board(client, owner_headers)
+    column = create_column(client, board, owner_headers, "Formerly visible")
+    assert invite(client, board, member, owner_headers).status_code == 201
+    older = create_task(client, member_headers, "Older inbox item")
+    newer = create_task(client, member_headers, "Newer inbox item")
+    hidden = create_task(client, owner_headers, "Revoked before paging", column)
+    original = task_queries._read_tasks
+    revoked = False
+
+    async def revoke_before_statement(session, user_id, task_ids):
+        nonlocal revoked
+        if not revoked:
+            assert list(await session.scalars(task_ids)) == [UUID(hidden["id"]), UUID(newer["id"])]
+            async with SessionLocal() as other_session:
+                await remove_member(other_session, UUID(board["id"]), UUID(owner["id"]), UUID(member["id"]))
+            revoked = True
+        # Preserve the SELECT rather than materializing IDs, as the production path does.
+        return await original(session, user_id, task_ids)
+
+    monkeypatch.setattr(task_queries, "_read_tasks", revoke_before_statement)
+    first = client.get(TASKS, params={"limit": 1}, headers=member_headers)
+    assert first.status_code == 200 and revoked
+    assert first.json() == {"items": [newer], "limit": 1, "offset": 0, "has_more": True}
+    second = client.get(TASKS, params={"limit": 1, "offset": 1}, headers=member_headers)
+    assert second.status_code == 200
+    assert second.json() == {"items": [older], "limit": 1, "offset": 1, "has_more": False}
 
 
 def test_full_delete_compacts_both_columns_and_keeps_other_tasks(client, new_user):

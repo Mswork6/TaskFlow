@@ -27,13 +27,13 @@ def _visible_placement(user_id: UUID, board_id: UUID | None = None):
     )
     if board_id is not None:
         query = query.where(Board.id == board_id)
-    return query.exists()
+    return and_(Task.is_inbox.is_(False), query.exists())
 
 
 async def _read_tasks(
     session: AsyncSession, user_id: UUID, task_ids: Select[tuple[UUID]],
 ) -> list[TaskResponse]:
-    # Page task IDs before joining placements, so each task consumes one slot.
+    # Keep pagination and hydration in one SQL statement under READ COMMITTED.
     visible = (
         select(TaskPlacement, Board.type.label("board_type"))
         .join(Board, Board.id == TaskPlacement.board_id)
@@ -43,9 +43,12 @@ async def _read_tasks(
     placement = aliased(TaskPlacement, visible)
     rows = await session.execute(
         select(Task, placement, visible.c.board_type, User.id, User.email)
-        .outerjoin(visible, visible.c.task_id == Task.id)
+        .outerjoin(visible, and_(visible.c.task_id == Task.id, Task.is_inbox.is_(False)))
         .outerjoin(User, and_(User.id == Task.assignee_id, visible.c.board_type == "shared"))
-        .where(Task.id.in_(task_ids))
+        .where(
+            Task.id.in_(task_ids),
+            or_(_own_inbox(user_id), visible.c.id.is_not(None)),
+        )
         .order_by(Task.updated_at.desc(), Task.id, visible.c.board_id)
         .execution_options(populate_existing=True)
     )
