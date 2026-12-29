@@ -1,9 +1,21 @@
 # TaskFlow
 
+## Публичный доступ
+
+- [Приложение TaskFlow](https://178.236.27.239/)
+- [Swagger UI](https://178.236.27.239/api/v1/docs)
+- [OpenAPI JSON](https://178.236.27.239/api/v1/openapi.json)
+- [MCP Streamable HTTP](https://178.236.27.239/mcp)
+- [Репозиторий на GitHub](https://github.com/Mswork6/TaskFlow)
+
+MCP-адрес предназначен для клиента с персональным токеном. При открытии ссылки в браузере без токена сервер возвращает `401`.
+
+## Локальный запуск
+
 Для локального запуска установите Docker с Compose v2 и из корня проекта выполните:
 
 ```sh
-docker compose up --build
+docker compose up
 ```
 
 - [Приложение](http://127.0.0.1:8080/)
@@ -13,7 +25,7 @@ docker compose up --build
 
 PostgreSQL хранит данные в томе `postgres_data`. При старте backend выполняет `alembic upgrade head`, затем запускает FastAPI. Compose публикует только порт Caddy на локальном интерфейсе.
 
-Чтобы изменить настройки, скопируйте `.env.example` в `.env` и отредактируйте значения. `WEB_PORT` задаёт локальный порт, `POSTGRES_DB`, `POSTGRES_USER` и `POSTGRES_PASSWORD` задают параметры подключения. Значения по умолчанию предназначены для локального запуска. Переменные инициализации PostgreSQL применяются при создании пустого тома.
+Для повторной сборки после изменения исходников используйте `docker compose up --build`. Чтобы изменить локальные настройки, скопируйте [шаблон](.env.example) в `.env` и отредактируйте значения. `WEB_PORT` задаёт локальный порт, `POSTGRES_DB`, `POSTGRES_USER` и `POSTGRES_PASSWORD` задают параметры подключения. Значения по умолчанию предназначены для локального запуска. Переменные инициализации PostgreSQL применяются при создании пустого тома.
 
 ## Публичное развёртывание
 
@@ -21,13 +33,12 @@ PostgreSQL хранит данные в томе `postgres_data`. При ста�
 
 Публичный адрес TaskFlow — `https://178.236.27.239`. DNS-записи для него не нужны. В MWS Firewall сохраните ограничение TCP 22 доверенным исходным IP и разрешите входящие TCP 80 и 443. Caddy проверяет владение IP через ACME HTTP-01 по TCP 80, а TCP 443 обслуживает HTTPS и WSS. Оба порта должны оставаться доступными после выпуска сертификата.
 
-На VPS создайте закрытый файл окружения вне checkout. Блок предназначен для первого запуска и остановится, если файл уже существует.
+На VPS используйте `/opt/taskflow/.env.production` с правами `0600`. Этот файл исключён из Git. Блок ниже предназначен для первого запуска и остановится, если файл уже существует.
 
 ```bash
 (
   set -euo pipefail
   umask 077
-  install -d -m 700 "$HOME/.config/taskflow"
   set -o noclobber
   public_ip=178.236.27.239
   db_password=$(openssl rand -hex 32)
@@ -36,7 +47,7 @@ PostgreSQL хранит данные в томе `postgres_data`. При ста�
   jwt_key=$(openssl rand -hex 32)
   printf 'TASKFLOW_PUBLIC_IP=%s\nAPP_ORIGIN=https://%s\nPOSTGRES_PASSWORD=%s\nPOSTGRES_MIGRATION_PASSWORD=%s\nPOSTGRES_ADMIN_PASSWORD=%s\nJWT_SECRET_KEY=%s\n' \
     "$public_ip" "$public_ip" "$db_password" "$migration_password" "$admin_password" "$jwt_key" \
-    > "$HOME/.config/taskflow/production.env"
+    > /opt/taskflow/.env.production
 )
 ```
 
@@ -45,7 +56,7 @@ PostgreSQL хранит данные в томе `postgres_data`. При ста�
 ```bash
 cd /opt/taskflow
 production() {
-  sudo -n docker compose --env-file "$HOME/.config/taskflow/production.env" \
+  sudo -n docker compose --env-file /opt/taskflow/.env.production \
     -f /opt/taskflow/compose.production.yaml "$@"
 }
 production config --quiet
@@ -96,7 +107,7 @@ backup_root="$HOME/taskflow-backups"
 mkdir -p "$backup_root"
 
 production() {
-  sudo -n docker compose --env-file "$HOME/.config/taskflow/production.env" \
+  sudo -n docker compose --env-file /opt/taskflow/.env.production \
     -f /opt/taskflow/compose.production.yaml "$@"
 }
 
@@ -167,7 +178,7 @@ python frontend/tests/demo_browser.py --origin http://127.0.0.1:8080 --namespace
 
 ### Наполнение после развёртывания
 
-На будущем стенде убедитесь, что HTTPS-адрес совпадает с `APP_ORIGIN`, а `/api/v1/health` доступен через reverse proxy. Запускайте скрипт на демонстрационном стенде с отдельным паролем и сохраните выбранное пространство имён для повторного запуска.
+Убедитесь, что HTTPS-адрес совпадает с `APP_ORIGIN`, а `/api/v1/health` доступен через reverse proxy. Запускайте скрипт с отдельным паролем для демо и сохраните выбранное пространство имён для повторного запуска.
 
 ```powershell
 python scripts/seed_demo.py --origin https://178.236.27.239 --allow-remote --namespace showcase
@@ -183,7 +194,7 @@ python scripts/seed_demo.py --origin https://178.236.27.239 --allow-remote --nam
 
 ## Настройки аккаунта
 
-На `/settings` — выход из аккаунта, управление персональным токеном и инструкции подключения ИИ-агентов. Перевыпуск и отзыв требуют подтверждения, полное значение показывается один раз после выпуска или перевыпуска. Если ответ на операцию потерялся, действия блокируются до успешной загрузки состояния с сервера. Команды подключения используют переменную `TASKFLOW_MCP_TOKEN`.
+Войдите на нужном экземпляре TaskFlow, откройте **Настройки аккаунта** (`/settings`) и в разделе **Персональный API-токен** нажмите **Выпустить токен**. Полное значение показывается один раз после выпуска или перевыпуска. Сохраните его в менеджере паролей или хранилище секретов. Перевыпуск и отзыв требуют подтверждения. Если ответ на операцию потерялся, действия блокируются до успешной загрузки состояния с сервера.
 
 Кнопка «Добавить задачу» в колонке создаёт карточку по названию. В подробностях можно отредактировать описание, приоритет и срок. На общей доске также можно назначить владельца или участника либо снять назначение. Изменения вступают в силу после сохранения. При сетевом сбое черновик остаётся в форме.
 
@@ -237,7 +248,7 @@ Remove-Item Env:POSTGRES_DB, Env:WEB_PORT, Env:APP_ORIGIN
 
 ## Доски и участники
 
-Маршруты группы **Boards** доступны в [Swagger UI](http://127.0.0.1:8080/api/v1/docs). После входа создайте доску через `POST /api/v1/boards` с JSON `{"name":"Спринт","type":"personal"}` или типом `shared`. Для просмотра используйте `GET /api/v1/boards` и `GET /api/v1/boards/{id}`.
+Маршруты группы **Boards** доступны в [Swagger UI для локального запуска](http://127.0.0.1:8080/api/v1/docs) и [Swagger UI для production](https://178.236.27.239/api/v1/docs). После входа создайте доску через `POST /api/v1/boards` с JSON `{"name":"Спринт","type":"personal"}` или типом `shared`. Для просмотра используйте `GET /api/v1/boards` и `GET /api/v1/boards/{id}`.
 
 Владелец приглашает зарегистрированного пользователя через `POST /api/v1/boards/{id}/members` с полем `email`. Для преобразования личной доски в общую в том же запросе укажите `confirm_make_shared: true`. Список участников возвращает отдельно владельца и участников. Удаление участника и его самостоятельный выход используют `DELETE /api/v1/boards/{id}/members/{user_id}`. Для удаления доски передайте `confirm=true` в параметрах запроса.
 
@@ -245,7 +256,7 @@ Remove-Item Env:POSTGRES_DB, Env:WEB_PORT, Env:APP_ORIGIN
 
 ## Колонки
 
-Три маршрута группы **Columns** в [Swagger UI](http://127.0.0.1:8080/api/v1/docs) доступны владельцу и участникам через веб-сессию. Для изменяющих запросов действуют те же заголовки CSRF.
+Маршруты группы **Columns** описаны в [Swagger UI для локального запуска](http://127.0.0.1:8080/api/v1/docs) и [Swagger UI для production](https://178.236.27.239/api/v1/docs). Владелец и участники используют их через веб-сессию. Для изменяющих запросов действуют те же заголовки CSRF.
 
 - `POST /api/v1/boards/{id}/columns` принимает `name` и необязательную целочисленную `position`. Без позиции колонка добавляется в конец. Для доски из `N` колонок диапазон вставки от `0` до `N`.
 - `PATCH /api/v1/columns/{id}` принимает `name`, `position` или оба поля. Диапазон перемещения от `0` до `N - 1`. Если позиция выходит за границы актуального списка, API возвращает `409`.
@@ -255,7 +266,7 @@ Remove-Item Env:POSTGRES_DB, Env:WEB_PORT, Env:APP_ORIGIN
 
 ## Задачи и личные входящие
 
-Маршруты группы **Tasks** доступны в [Swagger UI](http://127.0.0.1:8080/api/v1/docs).
+Маршруты группы **Tasks** доступны в [Swagger UI для локального запуска](http://127.0.0.1:8080/api/v1/docs) и [Swagger UI для production](https://178.236.27.239/api/v1/docs).
 
 - `POST /api/v1/tasks` принимает непустой `title`. Без `board_id` и `column_id` задача попадает в личные входящие. Передайте оба поля, чтобы создать задачу сразу в конце колонки доступной доски.
 - `GET /api/v1/tasks` принимает `q`, `board_id`, `limit` и `offset`. Поиск ищет подстроку в названии и описании без учёта регистра. Размер страницы по умолчанию 50, максимум 100. Без фильтра в выдачу входят собственные входящие и доступные задачи на досках.
@@ -274,13 +285,23 @@ Remove-Item Env:POSTGRES_DB, Env:WEB_PORT, Env:APP_ORIGIN
 
 ## MCP
 
-Локальный адрес Streamable HTTP — [http://127.0.0.1:8080/mcp](http://127.0.0.1:8080/mcp). MCP использует официальный Python SDK `mcp==1.30.0` в режиме stateless с JSON-ответами. На каждом запросе сервер проверяет `Authorization: Bearer`. Переданный `Origin` должен совпадать с `APP_ORIGIN`.
+Адрес Streamable HTTP для production — `https://178.236.27.239/mcp`, для локальной разработки — `http://127.0.0.1:8080/mcp`. MCP использует Python SDK `mcp==1.30.0` в режиме stateless с JSON-ответами. На каждом запросе сервер проверяет `Authorization: Bearer`. Переданный `Origin` должен совпадать с `APP_ORIGIN`.
 
-Войдите через [Swagger UI](http://127.0.0.1:8080/api/v1/docs) и выпустите персональный токен запросом `POST /api/v1/account/api-token`. Скопируйте поле `token` из ответа. Для локальной проверки в PowerShell 7 загрузите его в переменную окружения текущей оболочки.
+Выпустите токен в [настройках аккаунта](#настройки-аккаунта) выбранного экземпляра. Передайте его из хранилища секретов в переменную окружения процесса клиента. В PowerShell 7 это можно сделать через скрытый ввод. Выберите блок для нужного экземпляра и запустите клиент из той же оболочки.
+
+**Production**
 
 ```powershell
-$env:TASKFLOW_MCP_TOKEN = Read-Host -MaskInput 'Персональный токен TaskFlow'
+$env:TASKFLOW_MCP_TOKEN = Read-Host -MaskInput 'Токен production TaskFlow'
 ```
+
+**Локальная разработка**
+
+```powershell
+$env:TASKFLOW_LOCAL_MCP_TOKEN = Read-Host -MaskInput 'Токен локального TaskFlow'
+```
+
+В конфигурации клиента храните имя переменной, а сам токен держите вне Git, истории команд и чата. После перевыпуска обновите переменную и перезапустите клиент.
 
 ### Инструменты
 
@@ -302,8 +323,11 @@ $env:TASKFLOW_MCP_TOKEN = Read-Host -MaskInput 'Персональный ток�
 
 ### Codex CLI
 
+Подключите нужный экземпляр через Streamable HTTP. Имена подключений различаются, поэтому в сессии можно явно указать, какой сервер использовать.
+
 ```powershell
-codex mcp add taskflow --url http://127.0.0.1:8080/mcp --bearer-token-env-var TASKFLOW_MCP_TOKEN
+codex mcp add taskflow --url https://178.236.27.239/mcp --bearer-token-env-var TASKFLOW_MCP_TOKEN
+codex mcp add taskflow-local --url http://127.0.0.1:8080/mcp --bearer-token-env-var TASKFLOW_LOCAL_MCP_TOKEN
 codex mcp list
 codex
 ```
@@ -312,23 +336,37 @@ codex
 
 ```toml
 [mcp_servers.taskflow]
-url = "http://127.0.0.1:8080/mcp"
+url = "https://178.236.27.239/mcp"
 bearer_token_env_var = "TASKFLOW_MCP_TOKEN"
+
+[mcp_servers.taskflow-local]
+url = "http://127.0.0.1:8080/mcp"
+bearer_token_env_var = "TASKFLOW_LOCAL_MCP_TOKEN"
 ```
 
-В сессии попросите вызвать `list_boards` сервера `taskflow`, затем выполните рабочий сценарий выше. [Документация Codex CLI](https://developers.openai.com/codex/mcp)
+В сессии используйте `/mcp` для проверки подключения, затем попросите вызвать `list_boards` сервера `taskflow` или `taskflow-local`. [Документация Codex CLI](https://developers.openai.com/codex/mcp)
 
 ### Claude Code
 
-Вариант с передачей JSON через stdin требует Claude Code 2.1.327 или новее. Одинарные кавычки в PowerShell сохраняют ссылку `${TASKFLOW_MCP_TOKEN}` до чтения конфигурации клиентом.
+Вариант с передачей JSON через stdin требует Claude Code 2.1.327 или новее. Одинарные кавычки в PowerShell сохраняют ссылки на переменные до чтения конфигурации клиентом. `--scope local` сохраняет настройку для текущего проекта в личной конфигурации Claude Code.
 
 ```powershell
-'{"type":"http","url":"http://127.0.0.1:8080/mcp","headers":{"Authorization":"Bearer ${TASKFLOW_MCP_TOKEN}"}}' |
+'{"type":"http","url":"https://178.236.27.239/mcp","headers":{"Authorization":"Bearer ${TASKFLOW_MCP_TOKEN}"}}' |
   claude mcp add-json --scope local taskflow -
+'{"type":"http","url":"http://127.0.0.1:8080/mcp","headers":{"Authorization":"Bearer ${TASKFLOW_LOCAL_MCP_TOKEN}"}}' |
+  claude mcp add-json --scope local taskflow-local -
 claude mcp list
 ```
 
-Действующий токен даёт статус `Connected`. Чтобы проверить вызов из диалога, войдите в Claude Code командой `claude auth login`, запустите `claude` и выполните рабочий сценарий выше. После перевыпуска токена обновите переменную и перезапустите клиент из той же оболочки. [Документация Claude Code](https://code.claude.com/docs/en/mcp)
+Проверьте статус `Connected` для выбранного сервера. Для вызова из диалога войдите в Claude Code через `claude auth login`, запустите `claude`, проверьте подключение командой `/mcp` и попросите вызвать `list_boards`. [Документация Claude Code](https://code.claude.com/docs/en/mcp)
+
+### ChatGPT в браузере
+
+Подключение собственных MCP-серверов доступно в веб-версии ChatGPT для Business и Enterprise/Edu. В Business подключение создаёт администратор или владелец рабочего пространства. В Enterprise/Edu создание также может быть делегировано через роли. Доступ зависит от разрешений рабочего пространства. [Доступность и разрешения](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+
+Для совместимого удалённого MCP-сервера в рабочем пространстве откройте **Plugins → + → Add custom MCP server**, укажите публичный HTTPS-адрес в **Connection**, настройте аутентификацию и нажмите **Create as a plugin**. После обнаружения инструментов подключение можно выбрать в чате. В прежнем интерфейсе создание находится в **Workspace settings → Apps → Create**. [Инструкция OpenAI](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+
+Текущий TaskFlow требует персональный Bearer-токен уже на этапе инициализации. Интерфейс ChatGPT поддерживает OAuth, анонимное подключение и их комбинированный режим, но не позволяет передать произвольный персональный Bearer-токен TaskFlow. Поэтому `https://178.236.27.239/mcp` напрямую через интерфейс ChatGPT не подключается. Для этого понадобилась бы совместимая OAuth-интеграция. Для текущего TaskFlow используйте Codex CLI или Claude Code. [Поддерживаемые способы аутентификации](https://developers.openai.com/api/docs/guides/custom-mcp-server)
 
 ### Результаты проверки
 
@@ -338,11 +376,14 @@ claude mcp list
 | Codex CLI 0.180.0-alpha.5.1 | Встроенный `app-server` обнаружил и вызвал все семь инструментов с персональным Bearer-токеном. |
 | Claude Code 2.1.358 | `claude mcp list` подтвердил подключение с действующим токеном и отказ после отзыва. Вызов из диалога остаётся непроверенным, поскольку в проверочном клиенте нет активного входа. |
 
-Проверки выполнены на локальном HTTP. Публичный HTTPS остаётся непроверенным.
+Таблица описывает проверки на локальном HTTP. На production отдельно проверен MCP через Python SDK по HTTPS. Подтверждены Bearer-аутентификация, обнаружение семи инструментов, поиск, создание, изменение и перемещение задачи, ограничения доступа и отказ после отзыва токена. Codex CLI и Claude Code с production-адресом отдельно не прогонялись.
 
 ## WebSocket
 
-Локальная точка подключения — `ws://127.0.0.1:8080/ws` через Caddy. В браузере используйте WebSocket того же origin после входа через REST. Сервер требует JWT Cookie веб-сессии и точный `Origin` из `APP_ORIGIN`. При истечении JWT соединение закрывается с кодом `1008`. Выход закрывает подключения текущей веб-сессии.
+- Локальный запуск — `ws://127.0.0.1:8080/ws`.
+- Production — `wss://178.236.27.239/ws`.
+
+В браузере используйте WebSocket того же origin после входа через REST. Сервер требует JWT Cookie веб-сессии и точный `Origin` из `APP_ORIGIN`. При истечении JWT соединение закрывается с кодом `1008`. Выход закрывает подключения текущей веб-сессии.
 
 | Пример события | Что перечитать через REST |
 | --- | --- |
