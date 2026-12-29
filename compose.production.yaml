@@ -1,0 +1,115 @@
+name: taskflow-production
+
+x-runtime: &runtime
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  web:
+    <<: *runtime
+    build:
+      context: ./frontend
+      args:
+        CADDY_IMAGE: caddy:2.11.9-alpine
+    environment:
+      TASKFLOW_PUBLIC_IP: ${TASKFLOW_PUBLIC_IP:?Set TASKFLOW_PUBLIC_IP to the public IPv4}
+      APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN to the public HTTPS origin}
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        case "$$TASKFLOW_PUBLIC_IP" in
+          *[!0-9.]*) echo 'TASKFLOW_PUBLIC_IP must be a canonical IPv4 address.' >&2; exit 1 ;;
+        esac
+        octet='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
+        if [ "$$APP_ORIGIN" != "https://$$TASKFLOW_PUBLIC_IP" ] ||
+           ! printf '%s\n' "$$TASKFLOW_PUBLIC_IP" | grep -Eq "^($$octet\.){3}$$octet\$$"; then
+          echo 'Set TASKFLOW_PUBLIC_IP to an IPv4 address and APP_ORIGIN to its HTTPS origin.' >&2
+          exit 1
+        fi
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./frontend/Caddyfile.production:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      proxy:
+        ipv4_address: 172.30.251.2
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  backend:
+    <<: *runtime
+    build: ./backend
+    # Uvicorn trusts forwarded headers from the Caddy container's address only.
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        POSTGRES_USER=taskflow_migrator POSTGRES_PASSWORD="$$POSTGRES_MIGRATION_PASSWORD" alembic upgrade head
+        unset POSTGRES_MIGRATION_PASSWORD
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips 172.30.251.2
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-taskflow}
+      POSTGRES_USER: taskflow_app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_MIGRATION_PASSWORD: ${POSTGRES_MIGRATION_PASSWORD:?Set POSTGRES_MIGRATION_PASSWORD}
+      APP_ENVIRONMENT: production
+      APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN to the public HTTPS origin}
+      JWT_SECRET: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY}
+    networks:
+      - proxy
+      - database
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+  db:
+    <<: *runtime
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-taskflow}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD}
+      TASKFLOW_APP_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      TASKFLOW_MIGRATION_PASSWORD: ${POSTGRES_MIGRATION_PASSWORD:?Set POSTGRES_MIGRATION_PASSWORD}
+    networks:
+      - database
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init_production_db.sh:/docker-entrypoint-initdb.d/10-taskflow.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: 172.30.251.0/28
+          ip_range: 172.30.251.8/29
+  database:
+    internal: true
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:

@@ -15,6 +15,125 @@ PostgreSQL хранит данные в томе `postgres_data`. При ста�
 
 Чтобы изменить настройки, скопируйте `.env.example` в `.env` и отредактируйте значения. `WEB_PORT` задаёт локальный порт, `POSTGRES_DB`, `POSTGRES_USER` и `POSTGRES_PASSWORD` задают параметры подключения. Значения по умолчанию предназначены для локального запуска. Переменные инициализации PostgreSQL применяются при создании пустого тома.
 
+## Публичное развёртывание
+
+На Ubuntu нужны Git, Docker Engine с включённым автозапуском, Docker Compose и OpenSSL. Проверьте `systemctl is-enabled docker`, `sudo -n docker info` и `sudo -n docker compose version`. Работайте из согласованной ревизии в `/opt/taskflow`. Перед первой сборкой проверьте свободное место и память. Сверьте подсеть `172.30.251.0/28` с маршрутами VPS и существующими сетями Docker. При пересечении согласованно замените подсеть, диапазон динамических адресов, адрес Caddy и доверенный адрес в параметрах Uvicorn.
+
+Публичный адрес TaskFlow — `https://178.236.27.239`. DNS-записи для него не нужны. В MWS Firewall сохраните ограничение TCP 22 доверенным исходным IP и разрешите входящие TCP 80 и 443. Caddy проверяет владение IP через ACME HTTP-01 по TCP 80, а TCP 443 обслуживает HTTPS и WSS. Оба порта должны оставаться доступными после выпуска сертификата.
+
+На VPS создайте закрытый файл окружения вне checkout. Блок предназначен для первого запуска и остановится, если файл уже существует.
+
+```bash
+(
+  set -euo pipefail
+  umask 077
+  install -d -m 700 "$HOME/.config/taskflow"
+  set -o noclobber
+  public_ip=178.236.27.239
+  db_password=$(openssl rand -hex 32)
+  migration_password=$(openssl rand -hex 32)
+  admin_password=$(openssl rand -hex 32)
+  jwt_key=$(openssl rand -hex 32)
+  printf 'TASKFLOW_PUBLIC_IP=%s\nAPP_ORIGIN=https://%s\nPOSTGRES_PASSWORD=%s\nPOSTGRES_MIGRATION_PASSWORD=%s\nPOSTGRES_ADMIN_PASSWORD=%s\nJWT_SECRET_KEY=%s\n' \
+    "$public_ip" "$public_ip" "$db_password" "$migration_password" "$admin_password" "$jwt_key" \
+    > "$HOME/.config/taskflow/production.env"
+)
+```
+
+Формат настроек описан в [шаблоне](.env.production.example). Используйте отдельную оболочку без экспортированных переменных разработки, так как значения из окружения могут иметь приоритет над `--env-file`. Сохраните защищённую копию файла окружения вне VPS. После инициализации тома смена пароля требует обновления соответствующей роли в БД и файла окружения. Замена JWT-ключа завершает действующие веб-сессии.
+
+```bash
+cd /opt/taskflow
+production() {
+  sudo -n docker compose --env-file "$HOME/.config/taskflow/production.env" \
+    -f /opt/taskflow/compose.production.yaml "$@"
+}
+production config --quiet
+production build
+production up -d --wait
+production ps
+```
+
+Пользуйтесь `config --quiet` для проверки реального файла окружения, чтобы не выводить секреты. Только Caddy публикует порты. FastAPI доступен Caddy через выделенную сеть, PostgreSQL доступен backend через отдельную внутреннюю сеть. Uvicorn принимает forwarded-заголовки только от адреса Caddy. Контейнеры запускаются при старте Docker, логи ротируются.
+
+На пустом томе PostgreSQL автоматически создаёт роли. `postgres` выполняет инициализацию и административные операции, `taskflow_migrator` владеет объектами миграций, а `taskflow_app` выполняет запросы FastAPI без прав на изменение схемы. Backend выполняет Alembic от роли миграций перед запуском одного Uvicorn worker и убирает пароль миграций из окружения процесса FastAPI. Инициализация рассчитана на новый production-том. Если обнаружен ранее инициализированный том, сначала проверьте его роли и версию схемы и согласуйте перенос через резервную копию.
+
+Caddy после запуска запрашивает у Let's Encrypt сертификат для IP с профилем `shortlived` и затем продлевает его автоматически. Успешный `up --wait` подтверждает запуск контейнеров. Факт выпуска подтверждайте отдельно по журналу `production logs --tail=100 web` и TLS-проверке снаружи. При обновлении и пересоздании контейнера сохраняйте `caddy_data` (`/data`), `caddy_config` (`/config`) и `postgres_data`. При использовании временного IP избегайте выключения VPS. Если провайдер сменил IP, обновите `TASKFLOW_PUBLIC_IP` и `APP_ORIGIN`, проверьте входящие TCP 80/443, пересоздайте web и backend через `production up -d --wait` и подтвердите выпуск и доступность по новому адресу. Клиентам потребуется новый URL и повторный вход.
+
+После запуска проверьте HTTP-редирект, валидность сертификата, `/api/v1/health`, Swagger на `/api/v1/docs`, `Secure; HttpOnly; SameSite=Lax` у Cookie, события через `wss://178.236.27.239/ws` и Bearer-подключение к `https://178.236.27.239/mcp`. Проверьте доступность из России без VPN. Демонстрационные данные можно создать штатным скриптом через HTTPS по инструкции ниже.
+
+### Проверка TLS-сертификата
+
+Выполняйте раз в сутки с внешней машины с OpenSSL и доверенными корневыми сертификатами. Команда проверяет цепочку и IP в сертификате без SNI, выводит срок и серийный номер и завершается с ошибкой при проблеме TLS или остатке менее 48 часов. После первого автоматического продления сравните серийный номер и дату окончания.
+
+```bash
+(
+  set -euo pipefail
+  ip=178.236.27.239
+  cert=$(timeout 15s openssl s_client -connect "$ip:443" -noservername \
+    -verify_ip "$ip" -verify_return_error </dev/null)
+  printf '%s\n' "$cert" | openssl x509 -noout -dates -serial
+  if ! printf '%s\n' "$cert" | openssl x509 -noout -checkend 172800; then
+    echo 'TLS-сертификат истекает менее чем через 48 часов. Проверьте журнал Caddy и доступность TCP 80.' >&2
+    exit 1
+  fi
+)
+```
+
+### Обновление
+
+Убедитесь, что рабочее дерево чистое, запишите текущий SHA и сделайте проверенную резервную копию по инструкции ниже. Получите согласованную ревизию, например через `git pull --ff-only origin master`, затем выполните `production config --quiet`, `production build` и `production up -d --wait`. Проверьте health, вход и внешние REST/MCP/WSS. Если обновление изменило схему, совместимость предыдущей ревизии с новой схемой нужно проверить перед откатом. При необходимости восстановите копию в отдельную БД и переключите приложение на неё по инструкции ниже.
+
+### Резервное копирование PostgreSQL
+
+На VPS сохраните следующий скрипт как `/home/mswork6/.local/bin/taskflow-backup` с правами `0700`. Он сохраняет Custom-архив, проверяет чтение записей через `pg_restore` и записывает SHA-256. Каталог с префиксом `pending-` означает незавершённое копирование. Скрипт не удаляет копии.
+
+```bash
+#!/bin/bash
+set -euo pipefail
+umask 077
+backup_root="$HOME/taskflow-backups"
+mkdir -p "$backup_root"
+
+production() {
+  sudo -n docker compose --env-file "$HOME/.config/taskflow/production.env" \
+    -f /opt/taskflow/compose.production.yaml "$@"
+}
+
+backup_dir=$(mktemp -d "$backup_root/pending-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")
+production exec -T db sh -ec 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
+  > "$backup_dir/taskflow.dump"
+production exec -T db pg_restore --file=/dev/null < "$backup_dir/taskflow.dump"
+(
+  cd "$backup_dir"
+  sha256sum taskflow.dump > SHA256SUMS
+  sha256sum -c SHA256SUMS
+)
+mv -T -- "$backup_dir" "$backup_root/${backup_dir##*/pending-}"
+```
+
+Запустите скрипт вручную перед обновлением. Для ежедневного запуска от пользователя развёртывания добавьте в его crontab строку `15 3 * * * /home/mswork6/.local/bin/taskflow-backup`. Проверьте первый запуск из cron и регулярно контролируйте свежесть копий и место на диске. Храните хотя бы одну защищённую копию вне VPS. Полноценная проверка восстановления требует пробного `pg_restore` в отдельную БД, даже если проверка архива и контрольной суммы прошла.
+
+### Восстановление после сбоя
+
+Используйте доверенный архив и файл окружения. Если VPS утрачен, подготовьте новый хост, восстановите файл окружения и согласованную ревизию, затем запустите только PostgreSQL командой `production up -d --wait db`. В оболочке с функцией `production` из инструкции выше задайте путь к каталогу готовой копии и создайте отдельную пустую БД. Если имя уже существует, выберите новое и используйте его во всех командах.
+
+```bash
+(
+  set -e
+  cd "$HOME/taskflow-backups/КАТАЛОГ-КОПИИ"
+  sha256sum -c SHA256SUMS
+  production exec -T db sh -ec 'createdb -U "$POSTGRES_USER" taskflow_restore'
+  production exec -T db sh -ec \
+    'pg_restore -U "$POSTGRES_USER" -d taskflow_restore --single-transaction --exit-on-error' \
+    < taskflow.dump
+  production exec -T db sh -ec \
+    'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d taskflow_restore -c "REVOKE ALL ON DATABASE taskflow_restore FROM PUBLIC; GRANT CONNECT ON DATABASE taskflow_restore TO taskflow_app, taskflow_migrator; SELECT version_num FROM taskflow_migration.alembic_version; SELECT count(*) FROM public.tasks;"'
+)
+```
+
+Сверьте ревизию схемы и контрольные числа. Для пробного восстановления оставьте приложение на прежней БД. Для переключения после сбоя согласуйте окно обслуживания, остановите `web` и `backend`, внесите `POSTGRES_DB=taskflow_restore` в файл окружения и запустите `production up -d --wait`. Проверьте health, вход и ключевые данные. Старая БД остаётся в томе. Для возврата в существующую исходную БД восстановите прежнее значение `POSTGRES_DB` и пересоздайте затронутые контейнеры через `production up -d --wait`.
+
 ## Демонстрационные данные
 
 После запуска контейнеров выполните скрипт из корня проекта. Для наполнения достаточно Python 3.10 или новее.
@@ -51,7 +170,7 @@ python frontend/tests/demo_browser.py --origin http://127.0.0.1:8080 --namespace
 На будущем стенде убедитесь, что HTTPS-адрес совпадает с `APP_ORIGIN`, а `/api/v1/health` доступен через reverse proxy. Запускайте скрипт на демонстрационном стенде с отдельным паролем и сохраните выбранное пространство имён для повторного запуска.
 
 ```powershell
-python scripts/seed_demo.py --origin https://taskflow.example.com --allow-remote --namespace showcase
+python scripts/seed_demo.py --origin https://178.236.27.239 --allow-remote --namespace showcase
 ```
 
 ## Веб-интерфейс
@@ -114,7 +233,7 @@ Remove-Item Env:POSTGRES_DB, Env:WEB_PORT, Env:APP_ORIGIN
 3. Проверьте состояние через `GET /api/v1/account/api-token`. Выпустите токен через `POST /api/v1/account/api-token`, перевыпустите через `POST /api/v1/account/api-token/rotate` и отзовите через `DELETE /api/v1/account/api-token`. Полное значение находится только в ответах выпуска и перевыпуска. Повторный выпуск при активном токене и перевыпуск при его отсутствии дают `409`.
 4. Выполните `POST /api/v1/auth/logout`. После удаления Cookie запрос к `GET /api/v1/auth/me` вернёт `401`. JWT действует до истечения срока, если его значение было скопировано до выхода.
 
-Для локального HTTP используется `APP_ENVIRONMENT=development`. По умолчанию Compose настраивает origin `http://127.0.0.1:8080` с учётом `WEB_PORT`. Если `JWT_SECRET` пуст, backend генерирует ключ при запуске, поэтому после перезапуска нужно войти снова. Для публичного развёртывания задайте `APP_ENVIRONMENT=production`, точный HTTPS-origin и случайный `JWT_SECRET` длиной от 32 байт. В этом режиме Cookie обязательно получает флаг Secure.
+Для локального HTTP используется `APP_ENVIRONMENT=development`. По умолчанию Compose настраивает origin `http://127.0.0.1:8080` с учётом `WEB_PORT`. Если `JWT_SECRET` пуст, backend генерирует ключ при запуске, поэтому после перезапуска нужно войти снова. Production Compose задаёт `APP_ENVIRONMENT=production` и передаёт `JWT_SECRET_KEY` как `JWT_SECRET` в backend. Он требует точный HTTPS-origin и случайный ключ длиной от 32 байт. В этом режиме Cookie обязательно получает флаг Secure.
 
 ## Доски и участники
 

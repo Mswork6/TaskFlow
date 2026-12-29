@@ -1,3 +1,4 @@
+ARG CADDY_IMAGE=caddy:2-alpine
 FROM node:22-alpine AS build
 WORKDIR /app
 
@@ -7,6 +8,6 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM caddy:2-alpine
+FROM ${CADDY_IMAGE}
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv
