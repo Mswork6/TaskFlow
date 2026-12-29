@@ -1,5 +1,6 @@
 import { Ellipsis } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useId, useRef, useState } from 'react'
+import { FloatingPanel } from './FloatingPanel'
 
 interface Action {
   label: string
@@ -8,47 +9,54 @@ interface Action {
   danger?: boolean
 }
 
-export function ActionMenu({ label, actions, disabled, inScroll }: {
-  label: string; actions: Action[]; disabled?: boolean; inScroll?: boolean
+export function ActionMenu({ label, actions, disabled }: {
+  label: string; actions: Action[]; disabled?: boolean
 }) {
-  const details = useRef<HTMLDetailsElement>(null)
-  const summary = useRef<HTMLElement>(null)
-  useEffect(() => {
-    function closeOutside(event: PointerEvent) {
-      if (details.current && event.target instanceof Node && !details.current.contains(event.target)) {
-        details.current.open = false
-      }
-    }
-    document.addEventListener('pointerdown', closeOutside)
-    return () => document.removeEventListener('pointerdown', closeOutside)
-  }, [])
-  function close() {
-    if (details.current) details.current.open = false
-    summary.current?.focus()
+  const anchor = useRef<HTMLButtonElement>(null)
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  function close(restoreFocus = false) {
+    setOpen(false)
+    if (restoreFocus) anchor.current?.focus()
   }
+  function focusItem(last = false) {
+    requestAnimationFrame(() => {
+      const items = document.getElementById(id)?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+      if (items?.length) items[last ? items.length - 1 : 0].focus()
+    })
+  }
+
   return (
-    <details ref={details} className="action-menu" onToggle={(event) => {
-      if (inScroll && event.currentTarget.open) {
-        event.currentTarget.querySelector('.action-menu-items')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-      }
-    }} onKeyDown={(event) => {
-      if (event.key === 'Escape' && details.current?.open) {
-        event.stopPropagation()
-        close()
-      }
-    }}>
-      <summary ref={summary} className="icon-button" aria-label={label} title={label}
-        aria-disabled={disabled} onClick={(event) => { if (disabled) event.preventDefault() }}>
+    <div className="action-menu">
+      <button ref={anchor} type="button" className="icon-button" aria-label={label} title={label}
+        aria-expanded={open} aria-controls={id} aria-haspopup="menu" aria-disabled={disabled}
+        onClick={() => { if (!disabled) { setOpen(!open); if (!open) focusItem() } }}
+        onKeyDown={(event) => {
+          if (disabled || !['ArrowDown', 'ArrowUp'].includes(event.key)) return
+          event.preventDefault()
+          setOpen(true)
+          focusItem(event.key === 'ArrowUp')
+        }}>
         <Ellipsis />
-      </summary>
-      <div className="action-menu-items">
+      </button>
+      <FloatingPanel anchor={anchor} open={open} align="end" id={id} role="menu" aria-label={label}
+        className="action-menu-items" onDismiss={close} onKeyDown={(event) => {
+          if (event.key === 'Tab') { close(true); return }
+          if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+          event.preventDefault()
+          const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+          const index = items.indexOf(document.activeElement as HTMLButtonElement)
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+            : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+          items[next]?.focus()
+        }}>
         {actions.map((action) => (
-          <button type="button" key={action.label} disabled={disabled || action.disabled}
-            className={action.danger ? 'danger-text' : undefined} onClick={() => { close(); action.run() }}>
+          <button type="button" role="menuitem" tabIndex={-1} key={action.label} disabled={disabled || action.disabled}
+            className={action.danger ? 'danger-text' : undefined} onClick={() => { close(true); action.run() }}>
             {action.label}
           </button>
         ))}
-      </div>
-    </details>
+      </FloatingPanel>
+    </div>
   )
 }

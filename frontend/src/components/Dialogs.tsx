@@ -4,23 +4,42 @@ import { boardError } from '../api/boards'
 
 export const DialogNotice = createContext<ReactNode>(null)
 
-export function Dialog({ title, onClose, children, busy = false, wide = false }: {
+export function Dialog({ title, onClose, children, busy = false, wide = false, closing = false, onClosed }: {
   title: string; onClose: () => void; children: ReactNode; busy?: boolean; wide?: boolean
+  closing?: boolean; onClosed?: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const notice = useContext(DialogNotice)
+  const pointerOnBackdrop = useRef(false)
   useEffect(() => {
     const element = dialog.current
     element?.showModal()
     return () => { element?.close() }
   }, [])
+  useEffect(() => {
+    if (!closing || !onClosed) return
+    const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200
+    const timer = window.setTimeout(onClosed, duration)
+    return () => window.clearTimeout(timer)
+  }, [closing, onClosed])
+  function outside(event: { target: EventTarget; currentTarget: HTMLDialogElement; clientX: number; clientY: number }) {
+    if (event.target !== event.currentTarget) return false
+    const rect = event.currentTarget.getBoundingClientRect()
+    return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom
+  }
   return (
     <dialog ref={dialog} className={wide ? 'dialog surface task-dialog' : 'dialog surface'} aria-labelledby={titleId}
-      onCancel={(event) => { event.preventDefault(); if (!busy) onClose() }}>
+      data-closing={closing}
+      onPointerDown={(event) => { pointerOnBackdrop.current = wide && outside(event) }}
+      onClick={(event) => {
+        if (pointerOnBackdrop.current && outside(event) && !busy && !closing) onClose()
+        pointerOnBackdrop.current = false
+      }}
+      onCancel={(event) => { event.preventDefault(); if (!busy && !closing) onClose() }}>
       <header className="dialog-header">
         <h2 id={titleId}>{title}</h2>
-        <button type="button" className="icon-button" aria-label="Закрыть диалог" disabled={busy} onClick={onClose}><X /></button>
+        <button type="button" className="icon-button" aria-label="Закрыть диалог" disabled={busy || closing} onClick={onClose}><X /></button>
       </header>
       <div className="dialog-content">{notice}{children}</div>
     </dialog>

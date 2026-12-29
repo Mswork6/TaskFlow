@@ -42,9 +42,12 @@ $env:APP_ORIGIN = 'http://127.0.0.1:18089'
 docker compose -p taskflow-board-ui-verify up -d --build --wait
 python frontend/tests/boards_browser.py --origin http://127.0.0.1:18089
 python frontend/tests/tasks_browser.py --origin http://127.0.0.1:18089
+python frontend/tests/ux_browser.py --origin http://127.0.0.1:18089
 docker compose -p taskflow-board-ui-verify down --volumes
 Remove-Item Env:POSTGRES_DB, Env:WEB_PORT, Env:APP_ORIGIN
 ```
+
+Сценарий `ux_browser.py` проверяет геометрию меню и формы на 1440×900 и 390×844, календарь, отмену переноса и положение карточки, пока сервер отвечает или возвращает конфликт.
 
 ## Регистрация, сессия и персональный токен
 

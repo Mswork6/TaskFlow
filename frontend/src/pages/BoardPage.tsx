@@ -112,8 +112,8 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
   const workspace = (
     <WorkspacePage title={board.name} actions={controls} board>
       {!selection && refreshNotice && <div className="board-feedback">{refreshNotice}</div>}
-      {moveError && <p className="error-notice board-feedback" role="alert">{moveError}</p>}
-      {moving && <p className="board-feedback text-secondary-text" role="status">
+      {moveError && <p className="board-progress surface error-notice" role="alert">{moveError}</p>}
+      {moving && <p className="board-progress surface" role="status">
         {moving === 'column' ? 'Сохраняем порядок колонок…' : 'Сохраняем положение карточки…'}
       </p>}
       <BoardColumns columns={columns} busy={busy} actions={{
@@ -128,9 +128,8 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
         open: (placement) => setSelection({ kind: 'task', placementId: placement.id }),
         move: (placement) => setSelection({ kind: 'move-card', placementId: placement.id }),
         remove: (placement) => setSelection({ kind: 'delete-card', placementId: placement.id }),
-        drop: (placement, columnId, position) => {
-          void moveCard(placement, columnId, position).catch((error) => setMoveError(tasks.taskError(error, 'переместить карточку')))
-        },
+        drop: (placement, columnId, position) => moveCard(placement, columnId, position)
+          .catch((error) => setMoveError(tasks.taskError(error, 'переместить карточку'))),
       }} create={async (name) => {
         await operation.run(() => api.createColumn(board.id, name))
         await operation.refresh()

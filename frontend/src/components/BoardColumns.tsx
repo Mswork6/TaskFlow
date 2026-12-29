@@ -1,15 +1,16 @@
-import { closestCenter, DndContext, DragOverlay, KeyboardSensor, PointerSensor, pointerWithin,
-  useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent,
+import { closestCenter, defaultDropAnimationSideEffects, DndContext, DragOverlay, KeyboardSensor, PointerSensor, pointerWithin,
+  useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragMoveEvent,
   type KeyboardCoordinateGetter } from '@dnd-kit/core'
 import { horizontalListSortingStrategy, SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { taskError } from '../api/tasks'
-import type { BoardCard, BoardColumn } from '../types/api'
+import type { BoardCard, BoardColumn, Placement } from '../types/api'
+import { projectPlacement } from '../types/placementOrder'
 import { ActionMenu } from './ActionMenu'
 import { NameForm } from './Dialogs'
-import { TaskCard, type CardActions } from './TaskCard'
+import { TaskCard, TaskDragPreview, type CardActions } from './TaskCard'
 
 interface ColumnActions {
   rename: (column: BoardColumn) => void
@@ -17,19 +18,57 @@ interface ColumnActions {
   move: (column: BoardColumn, position: number) => void
 }
 
+const motionDuration = 210
+const motionEase = 'cubic-bezier(.2,.65,.35,1)'
+const cardGap = 8
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+const dropAnimation = {
+  duration: motionDuration, easing: motionEase,
+  sideEffects: defaultDropAnimationSideEffects({ styles: { active: { opacity: '0' } } }),
+}
+
+type Slot = { columnId: string; position: number }
+type CardDrag = { card: BoardCard; height: number; slot: Slot }
+
 const collisionDetection: CollisionDetection = (args) => {
   const kind = args.active.data.current?.kind
   const targets = args.droppableContainers.filter(({ data }) => kind === 'column'
     ? data.current?.kind === 'column'
     : data.current?.kind === 'card' || data.current?.kind === 'lane')
   if (kind === 'column') return closestCenter({ ...args, droppableContainers: targets })
-  const cards = targets.filter(({ data }) => data.current?.kind === 'card')
-  if (args.pointerCoordinates) {
-    const hits = pointerWithin({ ...args, droppableContainers: cards })
-    return hits.length ? hits : pointerWithin({ ...args, droppableContainers: targets.filter(({ data }) => data.current?.kind === 'lane') })
+  const pointer = args.pointerCoordinates
+  if (pointer) {
+    const lanes = targets.filter(({ data }) => data.current?.kind === 'lane')
+    const hits = pointerWithin({ ...args, droppableContainers: lanes })
+    const lane = lanes.find(({ id }) => id === hits[0]?.id)
+    const columnId = lane?.data.current?.columnId
+    if (!lane || !columnId) return []
+    // Measure the untransformed layout. Moving neighbours must not change the hit zones.
+    const cards = targets.filter(({ id, data }) =>
+      id !== args.active.id && data.current?.kind === 'card' && data.current?.columnId === columnId)
+    const position = cards.filter(({ id }) => {
+      const rect = args.droppableRects.get(id)
+      return rect && pointer.y >= rect.top + rect.height / 2 - 2
+    }).length
+    return [{ id: lane.id, data: { slot: { columnId, position } satisfies Slot } }]
   }
   return closestCenter({ ...args, droppableContainers: targets.filter(({ data }) =>
     data.current?.kind === 'card' || data.current?.empty) })
+}
+
+function cardShift(columnId: string, index: number, drag?: CardDrag) {
+  if (!drag) return 0
+  const { card, height, slot } = drag
+  const distance = height + cardGap
+  if (card.column_id === slot.columnId) {
+    if (columnId !== slot.columnId) return 0
+    if (index > card.position && index <= slot.position) return -distance
+    if (index < card.position && index >= slot.position) return distance
+  } else {
+    if (columnId === card.column_id && index > card.position) return -distance
+    if (columnId === slot.columnId && index >= slot.position) return distance
+  }
+  return 0
 }
 
 const keyboardCoordinates: KeyboardCoordinateGetter = (event, { context }) => {
@@ -64,18 +103,20 @@ const keyboardCoordinates: KeyboardCoordinateGetter = (event, { context }) => {
   return rect ? { x: rect.left + (rect.width - collisionRect.width) / 2, y: rect.top + (rect.height - collisionRect.height) / 2 } : undefined
 }
 
-function SortableColumn({ column, index, total, disabled, actions, shared, cardActions }: {
+function SortableColumn({ column, index, total, disabled, actions, shared, cardActions, drag }: {
   column: BoardColumn; index: number; total: number; disabled: boolean; actions: ColumnActions
-  shared: boolean; cardActions: CardActions
+  shared: boolean; cardActions: CardActions; drag?: CardDrag
 }) {
   const [addingTask, setAddingTask] = useState(false)
   const sortable = useSortable({ id: column.id, disabled, data: { kind: 'column', columnId: column.id, index } })
   const lane = useDroppable({ id: `lane-${column.id}`, disabled,
     data: { kind: 'lane', columnId: column.id, empty: column.cards.length === 0 } })
   const sortingColumns = sortable.active?.data.current?.kind === 'column'
+  const target = drag?.slot.columnId === column.id
+  const room = target && drag.card.column_id !== column.id ? drag.height + cardGap : 0
   return (
     <section ref={sortable.setNodeRef} className="board-column" aria-label={column.name}
-      data-dragging={sortable.isDragging} data-drop-target={(sortable.isOver && !sortable.isDragging) || lane.isOver}
+      data-dragging={sortable.isDragging} data-drop-target={(sortable.isOver && !sortable.isDragging) || target}
       style={sortingColumns ? { transform: CSS.Translate.toString(sortable.transform), transition: sortable.transition } : undefined}>
       <div className="column-header">
         <button className="icon-button drag-handle" ref={sortable.setActivatorNodeRef}
@@ -93,10 +134,12 @@ function SortableColumn({ column, index, total, disabled, actions, shared, cardA
           { label: 'Удалить колонку', danger: true, run: () => actions.remove(column) },
         ]} />
       </div>
-      <div ref={lane.setNodeRef} className="column-card-area" aria-label={`Карточки колонки «${column.name}»`}>
+      <div ref={lane.setNodeRef} className="column-card-area" aria-label={`Карточки колонки «${column.name}»`}
+        style={room ? { paddingBottom: room + 8 } : undefined}>
         <SortableContext items={column.cards.map(({ id }) => id)} strategy={verticalListSortingStrategy}>
-          <ul className="column-cards">
-            {column.cards.map((card) => <TaskCard key={card.id} card={card} shared={shared} disabled={disabled} actions={cardActions} />)}
+          <ul className="column-cards" data-projecting={Boolean(drag)}>
+            {column.cards.map((card, position) => <TaskCard key={card.id} card={card} shared={shared}
+              disabled={disabled} actions={cardActions} shift={cardShift(column.id, position, drag)} />)}
           </ul>
         </SortableContext>
       </div>
@@ -119,31 +162,87 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
   shared: boolean; cardActions: CardActions
 }) {
   const [adding, setAdding] = useState(false)
-  const [draggingCard, setDraggingCard] = useState<BoardCard>()
+  const [drag, setDrag] = useState<CardDrag>()
+  const [pendingDrop, setPendingDrop] = useState<Placement>()
+  const board = useRef<HTMLDivElement>(null)
+  const firstRects = useRef<Map<string, DOMRect> | undefined>(undefined)
+  const visualColumns = pendingDrop ? projectPlacement(columns, pendingDrop) : columns
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: keyboardCoordinates }),
   )
   const findCard = (id: string | number) => columns.flatMap(({ cards }) => cards).find((card) => card.id === id)
-  function finishDrag({ active, over }: DragEndEvent) {
-    setDraggingCard(undefined)
-    if (busy || !over || active.id === over.id) return
-    if (active.data.current?.kind === 'column') {
-      const column = columns.find((item) => item.id === active.id)
-      const position = columns.findIndex((item) => item.id === over.id)
+  function rememberPositions(except?: string) {
+    if (reducedMotion()) return
+    firstRects.current = new Map()
+    board.current?.querySelectorAll<HTMLElement>('[data-placement-id]').forEach((element) => {
+      const id = element.dataset.placementId
+      if (id && id !== except) firstRects.current?.set(id, element.getBoundingClientRect())
+    })
+  }
+  useLayoutEffect(() => {
+    const previous = firstRects.current
+    firstRects.current = undefined
+    if (!previous) return
+    board.current?.querySelectorAll<HTMLElement>('[data-placement-id]').forEach((element) => {
+      const old = previous.get(element.dataset.placementId ?? '')
+      if (!old) return
+      for (const animation of element.getAnimations()) animation.cancel()
+      const rect = element.getBoundingClientRect()
+      const x = old.x - rect.x
+      const y = old.y - rect.y
+      if (Math.abs(x) < 1 && Math.abs(y) < 1) return
+      element.animate([{ transform: `translate(${x}px,${y}px)` }, { transform: 'none' }],
+        { duration: motionDuration, easing: motionEase })
+    })
+  })
+
+  function slotAt(event: DragMoveEvent, card: BoardCard): Slot | undefined {
+    const pointerSlot = event.collisions?.[0]?.data?.slot as Slot | undefined
+    if (pointerSlot) return pointerSlot
+    const target = columns.find(({ id }) => id === event.over?.data.current?.columnId)
+    if (!target) return
+    const index = target.cards.findIndex(({ id }) => id === event.over?.id)
+    return { columnId: target.id, position: index < 0 ? target.cards.length - Number(card.column_id === target.id) : index }
+  }
+
+  function showSlot(event: DragMoveEvent) {
+    setDrag((current) => {
+      if (!current) return current
+      const slot = slotAt(event, current.card) ?? { columnId: current.card.column_id, position: current.card.position }
+      return current.slot.columnId === slot.columnId && current.slot.position === slot.position ? current : { ...current, slot }
+    })
+  }
+
+  function cancelDrag() {
+    rememberPositions(drag?.card.id)
+    setDrag(undefined)
+  }
+
+  function commitDrag(event: DragEndEvent) {
+    if (event.active.data.current?.kind === 'column') {
+      if (busy || !event.over || event.active.id === event.over.id) return
+      const column = columns.find(({ id }) => id === event.active.id)
+      const position = columns.findIndex(({ id }) => id === event.over?.id)
       if (column && position >= 0) actions.move(column, position)
       return
     }
-    const card = findCard(active.id)
-    const target = columns.find((item) => item.id === over.data.current?.columnId)
-    if (!card || !target) return
-    const sameColumn = card.column_id === target.id
-    const targetIndex = target.cards.findIndex(({ id }) => id === over.id)
-    let position = targetIndex >= 0 ? targetIndex : target.cards.length - Number(sameColumn)
-    const dragged = active.rect.current.translated
-    if (!sameColumn && targetIndex >= 0 && dragged &&
-      dragged.top + dragged.height / 2 > over.rect.top + over.rect.height / 2) position += 1
-    if (!sameColumn || position !== card.position) cardActions.drop(card, target.id, position)
+    const card = findCard(event.active.id)
+    const slot = card && slotAt(event, card)
+    if (busy || pendingDrop || !card || !slot || (card.column_id === slot.columnId && card.position === slot.position)) {
+      cancelDrag()
+      return
+    }
+    rememberPositions(card.id)
+    setPendingDrop({ id: card.id, task_id: card.task_id, board_id: card.board_id,
+      column_id: slot.columnId, position: slot.position })
+    setDrag(undefined)
+    // Keep the visual order until both the landing animation and the authoritative response are settled.
+    const landing = reducedMotion() ? Promise.resolve() : new Promise((done) => window.setTimeout(done, motionDuration))
+    void Promise.allSettled([landing, cardActions.drop(card, slot.columnId, slot.position)]).then(() => {
+      rememberPositions()
+      setPendingDrop(undefined)
+    })
   }
   const add = (
     <div className="column-add">
@@ -159,10 +258,16 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
   )
   if (!columns.length) return <div className="board-empty"><p>На доске пока нет колонок.</p>{add}</div>
   return (
-    <div className="column-scroll" tabIndex={0} role="region" aria-label="Колонки доски">
-      <DndContext sensors={sensors} collisionDetection={collisionDetection} onDragEnd={finishDrag}
-        onDragStart={({ active }) => { if (active.data.current?.kind === 'card') setDraggingCard(findCard(active.id)) }}
-        onDragCancel={() => setDraggingCard(undefined)} accessibility={{
+    <div ref={board} className="column-scroll" tabIndex={0} role="region" aria-label="Колонки доски">
+      <DndContext sensors={sensors} collisionDetection={collisionDetection} onDragEnd={commitDrag}
+        onDragStart={({ active }) => {
+          if (active.data.current?.kind !== 'card') return
+          const card = findCard(active.id)
+          if (card) setDrag({ card, height: active.rect.current.initial?.height ??
+            board.current?.querySelector(`[data-placement-id="${card.id}"]`)?.getBoundingClientRect().height ?? 0,
+            slot: { columnId: card.column_id, position: card.position } })
+        }}
+        onDragMove={showSlot} onDragOver={showSlot} onDragCancel={cancelDrag} accessibility={{
         screenReaderInstructions: { draggable: 'Пробел — захват и сброс. Стрелки меняют положение. Escape отменяет перенос.' },
         announcements: {
           onDragStart: ({ active }) => active.data.current?.kind === 'column' ? 'Колонка захвачена.' : 'Карточка захвачена.',
@@ -172,10 +277,13 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
         },
       }}>
         <SortableContext items={columns.map((column) => column.id)} strategy={horizontalListSortingStrategy}>
-          {columns.map((column, index) => <SortableColumn key={column.id} column={column}
-            index={index} total={columns.length} disabled={busy} actions={actions} shared={shared} cardActions={cardActions} />)}
+          {visualColumns.map((column, index) => <SortableColumn key={column.id} column={column}
+            index={index} total={columns.length} disabled={busy || Boolean(pendingDrop)}
+            actions={actions} shared={shared} cardActions={cardActions} drag={drag} />)}
         </SortableContext>
-        <DragOverlay dropAnimation={null}>{draggingCard && <div className="task-drag-preview">{draggingCard.task.title}</div>}</DragOverlay>
+        <DragOverlay dropAnimation={reducedMotion() ? null : dropAnimation} style={{ pointerEvents: 'none' }}>
+          {drag && <TaskDragPreview card={drag.card} shared={shared} />}
+        </DragOverlay>
       </DndContext>
       {add}
     </div>

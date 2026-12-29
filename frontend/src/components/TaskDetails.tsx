@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { taskError } from '../api/tasks'
 import type { Task, TaskChanges, User } from '../types/api'
 import { Confirmation, Dialog } from './Dialogs'
+import { TaskDate, TaskSelect } from './TaskFields'
 
 export const priorityLabels = { low: 'Низкий', medium: 'Средний', high: 'Высокий' }
 
@@ -29,6 +30,7 @@ export function TaskDetails({ task, assignment, notice, onSave, onDelete, onClos
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
+  const [closing, setClosing] = useState(false)
   const fields = { ...task, ...draft }
   const prefix = useId()
   const general: Omit<TaskChanges, 'assignee_id' | 'board_id'> = {}
@@ -57,7 +59,7 @@ export function TaskDetails({ task, assignment, notice, onSave, onDelete, onClos
   function requestClose() {
     if (view !== 'edit') setView('edit')
     else if (dirty) setView('discard')
-    else onClose()
+    else setClosing(true)
   }
 
   async function save(event: FormEvent) {
@@ -79,14 +81,14 @@ export function TaskDetails({ task, assignment, notice, onSave, onDelete, onClos
 
   return (
     <Dialog title={view === 'delete' ? 'Удалить задачу целиком?' : view === 'discard' ? 'Закрыть без сохранения?' : 'Задача'}
-      onClose={requestClose} busy={pending} wide>
+      onClose={requestClose} busy={pending} closing={closing} onClosed={onClose} wide>
       {notice}
       {view === 'discard' && (
         <div className="form-stack">
           <p>Изменения в задаче не сохранены. Вернитесь к редактированию, чтобы сохранить их.</p>
           <div className="dialog-actions">
             <button className="button button-secondary" onClick={() => setView('edit')}>Продолжить редактирование</button>
-            <button className="button button-danger" onClick={onClose}>Закрыть без сохранения</button>
+            <button className="button button-danger" onClick={() => setClosing(true)}>Закрыть без сохранения</button>
           </div>
         </div>
       )}
@@ -112,32 +114,29 @@ export function TaskDetails({ task, assignment, notice, onSave, onDelete, onClos
           </div>
           <div className="task-fields">
             <div className="field">
-              <label htmlFor={`${prefix}-priority`}>Приоритет</label>
-              <select id={`${prefix}-priority`} disabled={pending} value={fields.priority ?? ''}
-                onChange={(event) => setField('priority', (event.target.value || null) as Task['priority'])}>
-                <option value="">Не задан</option>
-                {Object.entries(priorityLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-              </select>
+              <label id={`${prefix}-priority-label`} htmlFor={`${prefix}-priority`}>Приоритет</label>
+              <TaskSelect id={`${prefix}-priority`} disabled={pending} value={fields.priority ?? ''}
+                options={[{ value: '', label: 'Не задан' }, ...Object.entries(priorityLabels).map(([value, label]) => ({ value, label }))]}
+                onChange={(value) => setField('priority', (value || null) as Task['priority'])} />
             </div>
             <div className="field">
-              <label htmlFor={`${prefix}-due-date`}>Срок выполнения</label>
-              <input id={`${prefix}-due-date`} type="date" disabled={pending} value={fields.due_date ?? ''}
-                onChange={(event) => setField('due_date', event.target.value || null)} />
-              {fields.due_date && <button type="button" className="text-button justify-self-start" disabled={pending}
-                onClick={() => setField('due_date', null)}>Очистить срок</button>}
+              <label id={`${prefix}-due-date-label`} htmlFor={`${prefix}-due-date`}>Срок выполнения</label>
+              <TaskDate id={`${prefix}-due-date`} value={fields.due_date} disabled={pending}
+                onChange={(value) => setField('due_date', value)} />
             </div>
           </div>
           {assignment && (
             <div className="field">
-              <label htmlFor={`${prefix}-assignee`}>Исполнитель</label>
-              <select id={`${prefix}-assignee`} disabled={pending || !assignment.ready} value={fields.assignee_id ?? ''}
-                onChange={(event) => setField('assignee_id', event.target.value || null)}>
-                <option value="">Не назначен</option>
-                {outside && <option value={task.assignee_id ?? ''}>{task.assignee?.email ?? 'Текущий исполнитель'}</option>}
-                {!eligible && fields.assignee_id !== task.assignee_id && fields.assignee_id && !assignment.candidates.some(({ id }) => id === fields.assignee_id) &&
-                  <option value={fields.assignee_id} disabled>Недоступный исполнитель</option>}
-                {assignment.candidates.map(({ id, email }) => <option key={id} value={id}>{email}</option>)}
-              </select>
+              <label id={`${prefix}-assignee-label`} htmlFor={`${prefix}-assignee`}>Исполнитель</label>
+              <TaskSelect id={`${prefix}-assignee`} disabled={pending || !assignment.ready} value={fields.assignee_id ?? ''}
+                options={[
+                  { value: '', label: 'Не назначен' },
+                  ...(outside ? [{ value: task.assignee_id!, label: task.assignee?.email ?? 'Текущий исполнитель' }] : []),
+                  ...(!eligible && fields.assignee_id !== task.assignee_id && fields.assignee_id &&
+                    !assignment.candidates.some(({ id }) => id === fields.assignee_id)
+                    ? [{ value: fields.assignee_id, label: 'Недоступный исполнитель', disabled: true }] : []),
+                  ...assignment.candidates.map(({ id, email }) => ({ value: id, label: email })),
+                ]} onChange={(value) => setField('assignee_id', value || null)} />
               {outside && assignment.ready && <p className="text-secondary-text">Текущий исполнитель не входит в состав этой доски.</p>}
               {!eligible && <p className="error-notice" role="alert">Выберите исполнителя из актуального состава или снимите назначение.</p>}
               {assignment.notice}

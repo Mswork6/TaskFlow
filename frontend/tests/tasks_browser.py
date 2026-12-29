@@ -1,6 +1,7 @@
 """Exercise board tasks and placements through Caddy against an isolated database."""
 
 import argparse
+from datetime import date
 from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
@@ -75,8 +76,13 @@ def drag(page, title, destination):
 
 
 def menu(page, title, action):
-    card(page, title).get_by_label(f"Действия карточки «{title}»").click()
-    card(page, title).get_by_role("button", name=action, exact=True).click()
+    card(page, title).get_by_role("button", name=f"Действия карточки «{title}»").click()
+    card(page, title).get_by_role("menuitem", name=action, exact=True).click()
+
+
+def choose(dialog, field, option):
+    dialog.get_by_role("combobox", name=field, exact=True).click()
+    dialog.get_by_role("option", name=option, exact=True).click()
 
 
 def remove_card(page, title):
@@ -127,13 +133,13 @@ def linked_board_changes(owner, desktop, origin, related, related_column, email,
             expect(owner.get_by_text("исключён.", exact=False)).to_be_visible()
             owner.keyboard.press("Escape")
         elif action == "колонка":
-            owner.get_by_label("Действия колонки «Исходная»").click()
-            owner.get_by_role("button", name="Удалить колонку", exact=True).click()
+            owner.get_by_role("button", name="Действия колонки «Исходная»").click()
+            owner.get_by_role("menuitem", name="Удалить колонку", exact=True).click()
             owner.get_by_role("dialog", name="Удалить колонку?").get_by_role("button", name="Удалить колонку").click()
             expect(owner.get_by_text("На доске пока нет колонок.")).to_be_visible()
         else:
-            owner.get_by_label("Действия доски", exact=True).click()
-            owner.get_by_role("button", name="Удалить доску", exact=True).click()
+            owner.get_by_role("button", name="Действия доски", exact=True).click()
+            owner.get_by_role("menuitem", name="Удалить доску", exact=True).click()
             owner.get_by_role("dialog", name="Удалить доску?").get_by_role("button", name="Удалить доску").click()
             expect(owner).to_have_url(f"{origin}/inbox")
         open_board(owner, related)
@@ -177,7 +183,7 @@ def run(browser, origin):
     assert placement(desktop, origin, task_id, source["id"])["column_id"] == cols["Работа"]["id"]
 
     dialog = details(owner, "Подготовить выпуск")
-    assert 640 <= dialog.bounding_box()["width"] <= 720
+    assert 640 <= dialog.evaluate("(element) => element.offsetWidth") <= 720
     dialog.get_by_label("Название").fill("Несохранённое название")
     owner.keyboard.press("Escape")
     guard = owner.get_by_role("dialog", name="Закрыть без сохранения?")
@@ -186,9 +192,11 @@ def run(browser, origin):
     expect(dialog.get_by_label("Название")).to_have_value("Несохранённое название")
     dialog.get_by_label("Название").fill("Подготовить выпуск")
     dialog.get_by_label("Описание").fill("Проверить черновик релиза")
-    dialog.get_by_label("Приоритет").select_option("high")
-    dialog.get_by_label("Срок выполнения").fill("2030-03-20")
-    dialog.get_by_label("Исполнитель").select_option(owner_id)
+    choose(dialog, "Приоритет", "Высокий")
+    dialog.get_by_role("button", name="Срок выполнения Выбрать дату").click()
+    dialog.get_by_role("dialog", name="Календарь").locator('[aria-current="date"]').click()
+    due = date.today().isoformat()
+    choose(dialog, "Исполнитель", owner_credentials["email"])
     task_url = f"{origin}/api/v1/tasks/{task_id}"
     interrupted = []
 
@@ -203,21 +211,21 @@ def run(browser, origin):
     dialog.get_by_role("button", name="Сохранить", exact=True).click()
     expect(dialog.get_by_text("Проверьте подключение", exact=False)).to_be_visible()
     expect(dialog.get_by_label("Описание")).to_have_value("Проверить черновик релиза")
-    expect(dialog.get_by_label("Исполнитель")).to_have_value(owner_id)
+    expect(dialog.get_by_role("combobox", name="Исполнитель")).to_have_text(owner_credentials["email"])
     assert len(interrupted) == 1
     owner.unroute(task_url, fail_save)
     with owner.expect_response(lambda response: response.url == task_url and response.request.method == "PATCH") as saved:
         dialog.get_by_role("button", name="Сохранить", exact=True).click()
     assert saved.value.ok
     assert saved.value.request.post_data_json == {
-        "description": "Проверить черновик релиза", "priority": "high", "due_date": "2030-03-20",
+        "description": "Проверить черновик релиза", "priority": "high", "due_date": due,
         "assignee_id": owner_id, "board_id": source["id"],
     }
     expect(dialog.get_by_text("Изменения сохранены.")).to_be_visible()
     owner.keyboard.press("Escape")
     expect(card(owner, "Подготовить выпуск").get_by_title("Есть описание")).to_be_visible()
     expect(card(owner, "Подготовить выпуск")).to_contain_text("Высокий")
-    expect(card(owner, "Подготовить выпуск").locator("time")).to_have_attribute("datetime", "2030-03-20")
+    expect(card(owner, "Подготовить выпуск").locator("time")).to_have_attribute("datetime", due)
     expect(card(owner, "Подготовить выпуск")).to_contain_text(owner_credentials["email"])
 
     for dest, target in ((related, related_cols["Планы"]), (personal, personal_cols["Личное"])):
@@ -235,15 +243,14 @@ def run(browser, origin):
 
     member.goto(source_url)
     mobile_detail = details(member, "Подготовить выпуск")
-    bounds = mobile_detail.bounding_box()
-    assert bounds and bounds["width"] == 390 and bounds["height"] == 844
+    assert mobile_detail.evaluate("(element) => [element.offsetWidth, element.offsetHeight]") == [390, 844]
     expect(mobile_detail.get_by_role("button", name="Удалить задачу целиком")).to_have_count(0)
     mobile_detail.get_by_label("Название").fill("Подготовить релиз")
     with member.expect_response(lambda response: response.url == task_url and response.request.method == "PATCH") as renamed:
         mobile_detail.get_by_role("button", name="Сохранить", exact=True).click()
     assert renamed.value.ok and renamed.value.request.post_data_json == {"title": "Подготовить релиз"}
     expect(mobile_detail.get_by_text("Изменения сохранены.")).to_be_visible()
-    expect(mobile_detail.get_by_label("Исполнитель")).to_have_value(owner_id)
+    expect(mobile_detail.get_by_role("combobox", name="Исполнитель")).to_have_text(owner_credentials["email"])
     member.keyboard.press("Escape")
     menu(member, "Подготовить релиз", "Переместить карточку")
     move = member.get_by_role("dialog", name="Переместить карточку")
@@ -268,7 +275,7 @@ def run(browser, origin):
 
     open_board(owner, source)
     dialog = details(owner, "Подготовить релиз")
-    dialog.get_by_label("Исполнитель").select_option(member_id)
+    choose(dialog, "Исполнитель", member_credentials["email"])
     dialog.get_by_role("button", name="Сохранить", exact=True).click()
     expect(dialog.get_by_text("Изменения сохранены.")).to_be_visible()
     owner.keyboard.press("Escape")
@@ -281,7 +288,7 @@ def run(browser, origin):
         dialog.get_by_role("button", name="Сохранить", exact=True).click()
     assert shared_save.value.request.post_data_json == {"description": "Обновление с роадмапа"}
     expect(dialog.get_by_text("Изменения сохранены.")).to_be_visible()
-    dialog.get_by_label("Исполнитель").select_option("")
+    choose(dialog, "Исполнитель", "Не назначен")
     with owner.expect_response(lambda response: response.url == task_url and response.request.method == "PATCH") as cleared:
         dialog.get_by_role("button", name="Сохранить", exact=True).click()
     assert cleared.value.ok
@@ -291,8 +298,8 @@ def run(browser, origin):
     open_board(owner, source)
     dialog = details(owner, "Подготовить релиз")
     expect(dialog.get_by_label("Описание")).to_have_value("Обновление с роадмапа")
-    expect(dialog.get_by_label("Исполнитель")).to_have_value("")
-    dialog.get_by_label("Исполнитель").select_option(member_id)
+    expect(dialog.get_by_role("combobox", name="Исполнитель")).to_have_text("Не назначен")
+    choose(dialog, "Исполнитель", member_credentials["email"])
     dialog.get_by_role("button", name="Сохранить", exact=True).click()
     expect(dialog.get_by_text("Изменения сохранены.")).to_be_visible()
     owner.keyboard.press("Escape")

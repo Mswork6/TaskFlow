@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
 import { getTask } from '../api/tasks'
 import type { BoardDetail, Placement, TaskDetail } from '../types/api'
+import { projectPlacement } from '../types/placementOrder'
 import { useProtectedRequest } from './protectedRequest'
 import { accountKey, useSession } from './session'
 
@@ -32,23 +33,8 @@ export function useTaskData(userId: string) {
       if (!isCurrent()) return
       const key = [...boardDetailsKey(userId), placement.board_id]
       void client.cancelQueries({ queryKey: key })
-      client.setQueryData<BoardDetail | null>(key, (board) => {
-        const source = board?.columns.find((column) => column.cards.some(({ id }) => id === placement.id))
-        const card = source?.cards.find(({ id }) => id === placement.id)
-        const destination = board?.columns.find(({ id }) => id === placement.column_id)
-        if (!board || !source || !card || !destination) return board
-        const targetCards = destination.cards.filter(({ id }) => id !== placement.id)
-        if (placement.position > targetCards.length) return board
-        targetCards.splice(placement.position, 0, { ...card, ...placement })
-        return {
-          ...board,
-          columns: board.columns.map((column) => {
-            if (column.id !== source.id && column.id !== destination.id) return column
-            const cards = column.id === destination.id ? targetCards : column.cards.filter(({ id }) => id !== placement.id)
-            return { ...column, cards: cards.map((item, position) => ({ ...item, position })) }
-          }),
-        }
-      })
+      client.setQueryData<BoardDetail | null>(key, (board) =>
+        board ? { ...board, columns: projectPlacement(board.columns, placement) } : board)
     },
     forgetBoard(id: string) {
       if (!isCurrent()) return

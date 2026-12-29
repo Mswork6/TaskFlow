@@ -88,9 +88,11 @@
   .placeholder { @apply my-3 text-secondary-text; }
   .workspace-actions { @apply ml-auto flex shrink-0 items-center gap-1 sm:gap-2; }
   .board-members-button span { @apply hidden sm:inline; }
-  .board-content { @apply flex min-h-0 min-w-0 flex-1 flex-col; }
+  .board-content { @apply relative flex min-h-0 min-w-0 flex-1 flex-col; }
   .board-empty { @apply grid content-start gap-3 overflow-auto p-4 text-secondary-text md:p-5; }
   .board-feedback { @apply mx-4 mt-3 md:mx-5; }
+  .board-progress { @apply pointer-events-none absolute right-4 bottom-5 z-20 max-w-[calc(100%-2rem)] border border-line bg-white px-3 py-2 text-secondary-text; }
+  .board-progress.error-notice { @apply bg-danger-bg text-danger; }
   .column-scroll { @apply flex min-h-0 min-w-0 flex-1 items-start gap-3 overflow-auto p-4 md:p-5; }
   .board-column, .column-add { @apply basis-[86%] shrink-0 md:basis-[264px]; }
   .board-column { @apply relative flex min-h-[240px] max-h-full flex-col rounded-lg border border-line bg-column p-2; }
@@ -106,13 +108,12 @@
   .column-task-add { @apply shrink-0 pt-1; }
   .add-task-button { @apply w-full justify-start text-link hover:bg-selected; }
   .task-card, .task-drag-preview { @apply wrap-anywhere rounded-md border border-line bg-white p-2; }
-  .task-card[data-dragging="true"] { @apply opacity-40; }
+  .task-card[data-dragging="true"] { @apply invisible; }
   .task-card[data-drop-target="true"] { @apply border-focus; }
-  .task-card:has(details[open]) { @apply pb-24; }
   .task-card-head { @apply flex min-w-0 items-start gap-1; }
   .task-card-head .icon-button { @apply md:size-7; }
-  .task-title { @apply min-h-11 min-w-0 flex-1 rounded text-left font-medium leading-5 hover:text-link md:min-h-7; }
-  .task-drag-preview { @apply max-w-[264px] border-focus shadow-sm; }
+  .task-title { @apply grid min-h-11 min-w-0 flex-1 items-center rounded text-left font-medium leading-5 hover:text-link md:min-h-7; }
+  .task-drag-preview { @apply w-full border-focus shadow-md; }
   .task-card-meta { @apply mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-secondary-text; }
   .task-card-meta > span { @apply inline-flex min-w-0 items-center gap-1; }
   .task-card-meta svg { @apply size-3.5 shrink-0; }
@@ -129,11 +130,15 @@
   .dialog-header { @apply flex items-center justify-between gap-2 border-b border-line px-4 py-2; }
   .dialog-header h2 { @apply text-lg leading-[26px] font-semibold; }
   .dialog-content { @apply wrap-anywhere p-4; }
-  .task-dialog { @apply m-0 h-dvh max-h-none w-full max-w-none rounded-none border-0 md:m-auto md:h-auto md:max-h-[calc(100%-2rem)] md:max-w-[680px] md:rounded-lg md:border; }
+  .task-dialog { @apply m-0 h-dvh max-h-none w-full max-w-none rounded-none border-0 md:m-auto md:h-fit md:max-h-[calc(100%-2rem)] md:max-w-[680px] md:rounded-lg md:border; }
+  .task-dialog[open] { opacity: 1; transform: none; }
+  .task-dialog[open][data-closing="true"] { opacity: 0; transform: translateY(6px) scale(.99); pointer-events: none; }
+  .task-dialog::backdrop { background-color: rgb(24 26 29 / 32%); }
+  .task-dialog[data-closing="true"]::backdrop { background-color: transparent; }
   .task-dialog .dialog-header { @apply sticky top-0 z-10 bg-white; }
-  .task-fields { @apply grid content-start gap-3 sm:grid-cols-2; }
-  .task-editor-actions { @apply sticky bottom-0 -mx-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-line bg-white px-4 py-3; }
-  .task-delete { @apply mr-auto; }
+  .task-fields { @apply grid items-start gap-3 sm:grid-cols-2; }
+  .task-editor-actions { @apply flex flex-wrap justify-end gap-2 border-t border-line pt-3; }
+  .task-delete { @apply mr-auto w-full justify-start sm:w-auto; }
   .form-stack { @apply grid gap-3; }
   .dialog-actions { @apply flex flex-wrap justify-end gap-2; }
   .board-types { @apply grid gap-2; }
@@ -143,13 +148,51 @@
   .board-types input { @apply mt-1 accent-link; }
   .board-types small, .member-list small { @apply block text-xs leading-4 text-secondary-text; }
 
-  .action-menu { @apply relative; }
-  .action-menu summary { @apply list-none; }
-  .action-menu summary::-webkit-details-marker { display: none; }
-  .action-menu-items { @apply absolute top-full right-0 z-30 grid min-w-44 rounded-lg border border-line bg-white p-1 shadow-sm; }
-  .action-menu-items button { @apply min-h-11 rounded-md px-3 text-left whitespace-nowrap hover:bg-hover md:min-h-9; }
+  .action-menu { @apply shrink-0; }
+  .floating-panel {
+    @apply fixed m-0 overflow-auto rounded-lg border border-line bg-white text-primary-text shadow-sm;
+    inset: auto;
+    display: none;
+    opacity: 0;
+    transform: translateY(-4px) scale(.98);
+    transform-origin: top center;
+  }
+  .floating-panel[data-side="top"] { transform-origin: bottom center; }
+  .floating-panel:popover-open { display: block; opacity: 1; transform: none; }
+  .action-menu-items { @apply min-w-44 p-1; }
+  .action-menu-items button { @apply block min-h-11 w-full rounded-md px-3 text-left hover:bg-hover md:min-h-9; }
   .action-menu-items button:disabled { @apply cursor-default; }
+  .task-field-trigger { @apply flex h-11 min-w-0 w-full items-center justify-between gap-2 rounded-md border border-input-line bg-white px-3 text-left hover:bg-hover md:h-10; }
+  .task-field-trigger > span { @apply truncate; }
+  .task-field-trigger svg, .calendar-heading svg { @apply size-4 shrink-0 text-secondary-text; }
+  .task-date-field { @apply relative min-w-0; }
+  .task-date-field:has(.clear-date) .task-field-trigger { @apply pr-12; }
+  .task-date-field .clear-date { @apply absolute inset-y-0 right-0; }
+  .task-select-options { @apply min-w-[min(var(--panel-anchor-width),calc(100vw-16px))] p-1; }
+  .task-select-options button { @apply block min-h-11 w-full wrap-anywhere rounded-md px-3 py-2 text-left md:min-h-9; }
+  .task-select-options button[data-highlight="true"], .task-select-options button:hover { @apply bg-hover; }
+  .task-select-options button[aria-selected="true"] { @apply bg-selected font-medium text-link; }
+  .task-calendar { @apply w-80 p-2; }
+  .calendar-heading { @apply mb-1 flex items-center justify-between text-center font-medium; }
+  .calendar-row { @apply grid grid-cols-7 text-center; }
+  .calendar-row > [role="columnheader"] { @apply py-1 text-xs text-secondary-text; }
+  .calendar-row button { @apply aspect-square w-full rounded-md hover:bg-hover; }
+  .calendar-row button[data-outside="true"] { @apply text-secondary-text; }
+  .calendar-row button[aria-current="date"] { @apply font-semibold text-link; }
+  .calendar-row [aria-selected="true"] button { @apply bg-selected font-semibold text-link; }
   .member-list { @apply grid gap-1; }
   .member-list li { @apply flex items-center justify-between gap-2 border-b border-line py-2; }
   .member-list li > div { @apply min-w-0 wrap-anywhere; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .column-cards[data-projecting="true"] > .task-card { transition: transform 210ms cubic-bezier(.2,.65,.35,1); }
+  .floating-panel { transition: opacity 150ms, transform 150ms, display 150ms allow-discrete, overlay 150ms allow-discrete; }
+  .task-dialog { transition: opacity 200ms, transform 200ms; }
+  .task-dialog::backdrop { transition: background-color 200ms; }
+  @starting-style {
+    .floating-panel:popover-open { opacity: 0; transform: translateY(-4px) scale(.98); }
+    .task-dialog[open] { opacity: 0; transform: translateY(6px) scale(.99); }
+    .task-dialog[open]::backdrop { background-color: transparent; }
+  }
 }
