@@ -102,7 +102,7 @@
   .account-card { @apply grid max-w-md gap-4 p-4; }
   .account-card dt { @apply text-xs leading-4 text-secondary-text; }
   .account-card dd { @apply mt-1 font-medium break-all; }
-  .settings-content { @apply mx-auto grid w-full max-w-[720px] content-start gap-3 p-4 md:p-5; }
+  .settings-content { @apply mx-auto grid w-full max-w-[720px] content-start gap-3; }
   .settings-card { @apply grid gap-3 p-4; }
   .settings-card h2 { @apply text-lg font-semibold; }
   .settings-card h3 { @apply text-sm font-semibold; }

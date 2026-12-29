@@ -212,16 +212,18 @@ export function SettingsPage() {
     }
   }
 
-  return <div className="settings-content">
-    <section className="surface settings-card" aria-label="Текущий аккаунт">
-      <h2>Аккаунт</h2>
-      <dl><dt>Email</dt><dd>{user?.email}</dd></dl>
-      {error && <p className="error-notice" role="alert">{error}</p>}
-      <div><button className="button button-secondary" onClick={() => { void logout() }} disabled={pending}>
-        <LogOut />{pending ? 'Выход…' : 'Выйти из аккаунта'}
-      </button></div>
-    </section>
-    {user && <TokenCard userId={user.id} />}
-    <AgentsGuide />
-  </div>
+  return <WorkspacePage title="Настройки аккаунта">
+    <div className="settings-content">
+      <section className="surface settings-card" aria-label="Текущий аккаунт">
+        <h2>Аккаунт</h2>
+        <dl><dt>Email</dt><dd>{user?.email}</dd></dl>
+        {error && <p className="error-notice" role="alert">{error}</p>}
+        <div><button className="button button-secondary" onClick={() => { void logout() }} disabled={pending}>
+          <LogOut />{pending ? 'Выход…' : 'Выйти из аккаунта'}
+        </button></div>
+      </section>
+      {user && <TokenCard userId={user.id} />}
+      <AgentsGuide />
+    </div>
+  </WorkspacePage>
 }
