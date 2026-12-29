@@ -104,6 +104,7 @@
   .account-card dd { @apply mt-1 font-medium break-all; }
   .placeholder { @apply my-3 text-secondary-text; }
   .workspace-actions { @apply ml-auto flex shrink-0 items-center gap-1 sm:gap-2; }
+  .ws-status { @apply shrink-0 rounded-md bg-danger-bg px-2 py-1 text-xs text-danger; }
   .board-members-button span { @apply hidden sm:inline; }
   .board-content { @apply relative flex min-h-0 min-w-0 flex-1 flex-col; }
   .board-empty { @apply grid content-start gap-3 overflow-auto p-4 text-secondary-text md:p-5; }

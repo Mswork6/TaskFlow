@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { taskError } from '../api/tasks'
 import type { Task, TaskChanges, User } from '../types/api'
 import { Confirmation, Dialog } from './Dialogs'
@@ -46,6 +46,19 @@ export function TaskDetails({ task, assignment, notice, onSave, onDelete, afterD
     ? { ...general, assignee_id: fields.assignee_id, board_id: assignment.boardId }
     : general
   const dirty = Object.keys(changes).length > 0
+  // A realtime refresh replaces `task` while this dialog is open. Without local
+  // edits the fields silently show the fresh values; with a draft the user keeps
+  // their input and decides when to re-read.
+  const seenUpdate = useRef(task.updated_at)
+  const [remoteChanged, setRemoteChanged] = useState(false)
+  useEffect(() => {
+    if (task.updated_at === seenUpdate.current) return
+    seenUpdate.current = task.updated_at
+    if (dirtyRef.current) setRemoteChanged(true)
+  }, [task.updated_at])
+  useEffect(() => {
+    if (!dirty) setRemoteChanged(false)
+  }, [dirty])
   const outside = assignment && task.assignee_id && !assignment.candidates.some(({ id }) => id === task.assignee_id)
   const eligible = !assignment || changes.assignee_id === undefined || (assignment.ready &&
     (changes.assignee_id === null || assignment.candidates.some(({ id }) => id === changes.assignee_id)))
@@ -59,6 +72,9 @@ export function TaskDetails({ task, assignment, notice, onSave, onDelete, afterD
     setSaved(false)
     setError('')
   }
+
+  const dirtyRef = useRef(false)
+  dirtyRef.current = dirty
 
   function leave(after: () => void) {
     closeAction.current = after
@@ -112,6 +128,11 @@ export function TaskDetails({ task, assignment, notice, onSave, onDelete, afterD
       )}
       {view === 'edit' && (
         <form className="form-stack task-editor" onSubmit={save}>
+          {remoteChanged && <div className="inline-notice" role="status">
+            <p>Задача изменена другим пользователем. Введённые вами значения не перезаписаны.</p>
+            <button type="button" className="text-button"
+              onClick={() => { setDraft({}); setSaved(false) }}>Показать актуальные данные</button>
+          </div>}
           <div className="field">
             <label htmlFor={`${prefix}-title`}>Название</label>
             <input id={`${prefix}-title`} autoFocus required value={fields.title} disabled={pending}

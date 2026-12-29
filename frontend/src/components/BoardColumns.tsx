@@ -161,7 +161,16 @@ function SortableColumn({ column, index, total, disabled, actions, shared, cardA
       setKeepForm(true)
       const timer = window.setTimeout(() => taskForm.current?.querySelector('input')?.focus({ preventScroll: true }),
         reducedMotion() ? 0 : 160)
-      return () => window.clearTimeout(timer)
+      // A window-level listener keeps Escape reliable across render races; a
+      // dialog open above the form keeps the key for itself.
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === 'Escape' && !document.querySelector('dialog[open]')) closeTaskForm()
+      }
+      window.addEventListener('keydown', onKey)
+      return () => {
+        window.clearTimeout(timer)
+        window.removeEventListener('keydown', onKey)
+      }
     }
     const timer = window.setTimeout(() => setKeepForm(false), reducedMotion() ? 0 : 160)
     return () => window.clearTimeout(timer)
@@ -203,10 +212,7 @@ function SortableColumn({ column, index, total, disabled, actions, shared, cardA
           </ul>
         </SortableContext>
       </div>
-      <div className="column-task-add" onKeyDown={(event) => {
-        // Closing the form is always safe, even while the board reconciles.
-        if (event.key === 'Escape' && addingTask) closeTaskForm()
-      }}>
+      <div className="column-task-add">
         <div ref={taskForm} className="inline-reveal" data-expanded={addingTask} inert={!addingTask}>
           <div>{(addingTask || keepForm) && <NameForm key={formVersion} sequential compact action="создать задачу" submitLabel="Добавить"
             onClose={closeTaskForm} describeError={(error) => taskError(error, 'создать задачу')}
@@ -228,6 +234,14 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
   inbox?: InboxPanelLink
 }) {
   const [adding, setAdding] = useState(false)
+  useEffect(() => {
+    if (!adding) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) setAdding(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [adding])
   const [drag, setDrag] = useState<CardDrag>()
   const [columnDrag, setColumnDrag] = useState<ColumnDrag>()
   const [pendingDrop, setPendingDrop] = useState<{ placement: Placement; card: BoardCard }>()
@@ -461,7 +475,7 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
   const add = (
     <div className="column-add" data-add-form>
       {adding ? (
-        <div className="surface p-3" onKeyDown={(event) => { if (event.key === 'Escape' && !busy) setAdding(false) }}>
+        <div className="surface p-3">
           <NameForm sequential compact action="создать колонку" submitLabel="Добавить" onClose={() => setAdding(false)}
             onSave={async (name) => {
               await create(name)

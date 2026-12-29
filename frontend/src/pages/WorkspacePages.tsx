@@ -3,17 +3,20 @@ import { useState, type ReactNode } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { errorMessage } from '../api/client'
 import type { WorkspaceContext } from '../components/AppShell'
+import { useRealtimeStatus } from '../hooks/realtime'
 import { useSession } from '../hooks/session'
 
 export function WorkspacePage({ title, children, actions, board = false }: {
   title: string; children?: ReactNode; actions?: ReactNode; board?: boolean
 }) {
   const { menu } = useOutletContext<WorkspaceContext>()
+  const realtime = useRealtimeStatus()
   return (
     <>
       <header className="workspace-header">
         {menu}
         <h1 title={title}>{title}</h1>
+        {realtime === 'reconnecting' && <p className="ws-status" role="status">Связь с обновлениями потеряна</p>}
         {actions && <div className="workspace-actions">{actions}</div>}
       </header>
       <div className={board ? 'board-content' : 'workspace-content'}>{children}</div>

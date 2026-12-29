@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode,
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { errorMessage } from '../api/client'
 import { useBoards } from '../hooks/boards'
+import { RealtimeContext, useRealtime, type RealtimeStatus } from '../hooks/realtime'
 import type { BoardSummary, User } from '../types/api'
 import { CreateBoardDialog } from './CreateBoardDialog'
 
@@ -83,6 +84,7 @@ function Sidebar({ email, boards, pending, error, retry, create, inbox, inboxTog
 export type WorkspaceContext = { userId: string; menu: ReactNode }
 
 export function AppShell({ user }: { user: User }) {
+  const realtime: RealtimeStatus = useRealtime(user.id)
   const boards = useBoards(user.id)
   const drawer = useRef<HTMLDialogElement>(null)
   const inboxToggle = useRef<HTMLButtonElement>(null)
@@ -118,6 +120,7 @@ export function AppShell({ user }: { user: User }) {
   )
   return (
     <InboxPanelContext.Provider value={{ slot: inboxSlot, open: inboxOpen, close: closeInbox }}>
+    <RealtimeContext.Provider value={realtime}>
     <div className="app-shell">
       <aside className="desktop-sidebar">
         <Sidebar {...sidebar} />
@@ -148,6 +151,7 @@ export function AppShell({ user }: { user: User }) {
       <main className="workspace"><Outlet context={{ userId: user.id, menu } satisfies WorkspaceContext} /></main>
       {creating && <CreateBoardDialog userId={user.id} boards={boards} onClose={() => setCreating(false)} />}
     </div>
+    </RealtimeContext.Provider>
     </InboxPanelContext.Provider>
   )
 }

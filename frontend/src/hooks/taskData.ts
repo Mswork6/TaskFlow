@@ -7,10 +7,10 @@ import { useProtectedRequest } from './protectedRequest'
 import { accountKey, useSession } from './session'
 
 export const boardDetailsKey = (userId: string) => [...accountKey, userId, 'board'] as const
-const tasksKey = (userId: string) => [...accountKey, userId, 'task'] as const
+export const tasksKey = (userId: string) => [...accountKey, userId, 'task'] as const
 const taskKey = (userId: string, id: string) => [...tasksKey(userId), id] as const
-const inboxKey = (userId: string) => [...accountKey, userId, 'inbox'] as const
-const boardPlacementsKey = (userId: string) => [...accountKey, userId, 'board-placements'] as const
+export const inboxKey = (userId: string) => [...accountKey, userId, 'inbox'] as const
+export const boardPlacementsKey = (userId: string) => [...accountKey, userId, 'board-placements'] as const
 
 export function useInbox(userId: string) {
   const authorized = useProtectedRequest()

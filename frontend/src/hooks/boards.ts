@@ -7,9 +7,10 @@ import { useProtectedRequest } from './protectedRequest'
 import { accountKey, useSession } from './session'
 import { boardDetailsKey, useTaskData } from './taskData'
 
-const listKey = (userId: string) => [...accountKey, userId, 'boards'] as const
+export const boardListKey = (userId: string) => [...accountKey, userId, 'boards'] as const
+const listKey = boardListKey
 const boardKey = (userId: string, id: string) => [...boardDetailsKey(userId), id] as const
-const membersKey = (userId: string, id: string) => [...accountKey, userId, 'members', id] as const
+export const membersKey = (userId: string, id: string) => [...accountKey, userId, 'members', id] as const
 
 export function useBoards(userId: string) {
   const authorized = useProtectedRequest()

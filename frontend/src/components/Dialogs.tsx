@@ -23,6 +23,10 @@ export function Dialog({ title, onClose, children, busy = false, wide = false, c
   const [exit, setExit] = useState<{ after: () => void }>()
   const [discard, setDiscard] = useState(false)
   const leaving = closing || Boolean(exit)
+  // The completion callback lives in a ref: re-renders during the closing
+  // animation (for example from realtime refreshes) must not restart the timer.
+  const closedCallback = useRef<(() => void) | undefined>(onClosed)
+  closedCallback.current = onClosed
   const beginExit = (after: () => void) => setExit((current) => current ?? { after })
   function dismiss() {
     if (busy || leaving) return
@@ -38,12 +42,18 @@ export function Dialog({ title, onClose, children, busy = false, wide = false, c
     return () => { element?.close() }
   }, [])
   useEffect(() => {
-    const after = exit?.after ?? (closing ? onClosed : undefined)
-    if (!after) return
+    if (!exit && !closing) return
+    const after = exit?.after ?? (() => closedCallback.current?.())
     const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200
-    const timer = window.setTimeout(after, duration)
-    return () => window.clearTimeout(timer)
-  }, [closing, exit, onClosed])
+    let fired = false
+    const timer = window.setTimeout(() => { fired = true; after() }, duration)
+    return () => {
+      window.clearTimeout(timer)
+      // Unmounting mid-animation (the referenced data was refreshed away, for
+      // example by a realtime update) must still complete the close exactly once.
+      if (!fired) after()
+    }
+  }, [closing, exit])
   function outside(event: { target: EventTarget; currentTarget: HTMLDialogElement; clientX: number; clientY: number }) {
     if (event.target !== event.currentTarget) return false
     const rect = event.currentTarget.getBoundingClientRect()
