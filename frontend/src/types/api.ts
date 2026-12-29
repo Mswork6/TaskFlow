@@ -58,6 +58,12 @@ export interface BoardCard extends Placement {
 
 export interface TaskDetail extends Task {
   placements: Placement[]
+  is_author?: boolean
+}
+
+export interface TaskSearchResult {
+  items: TaskDetail[]
+  has_more: boolean
 }
 
 export type TaskChanges = Partial<Pick<Task, 'title' | 'description' | 'priority' | 'due_date'>> &

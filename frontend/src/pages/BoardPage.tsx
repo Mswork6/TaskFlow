@@ -10,8 +10,8 @@ import { BoardTaskDetails, DeleteCardDialog, MoveCardDialog } from '../component
 import { ConfirmDialog, Dialog, DialogNotice, NameForm } from '../components/Dialogs'
 import { MembersDialog } from '../components/MembersDialog'
 import { TransitionNotice } from '../components/TransitionNotice'
-import { useBoard, useBoardListCache, useBoardOperation } from '../hooks/boards'
-import { useTaskData } from '../hooks/taskData'
+import { useBoard, useBoardListCache, useBoardOperation, useBoards } from '../hooks/boards'
+import { useBoardPlacements, useTaskData } from '../hooks/taskData'
 import type { BoardCard, BoardColumn, BoardDetail } from '../types/api'
 import { WorkspacePage } from './WorkspacePages'
 
@@ -20,7 +20,8 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 type Selection =
   | { kind: 'members' | 'rename-board' | 'delete-board' | 'leave' }
   | { kind: 'rename-column' | 'delete-column'; column: BoardColumn }
-  | { kind: 'task' | 'move-card' | 'delete-card'; placementId: string }
+  | { kind: 'task'; placementId: string; showPlacements?: boolean }
+  | { kind: 'move-card' | 'delete-card'; placementId: string }
 
 export function BoardPage() {
   const { id } = useParams()
@@ -63,6 +64,11 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
   const membersLabel = board.type === 'shared' ? 'Участники' : 'Пригласить участника'
   const busy = operation.pending || moving !== null
   const columns = [...board.columns].sort((first, second) => first.position - second.position)
+  const boardList = useBoards(userId)
+  const placements = useBoardPlacements(userId, board.id, columns.some(({ cards }) => cards.length > 0))
+  const visibleBoards = new Set(boardList.data?.map(({ id }) => id))
+  const placementCounts = Object.fromEntries(Object.entries(placements.data ?? {}).map(([id, placements]) =>
+    [id, placements.filter((boardId) => boardId === board.id || visibleBoards.has(boardId)).length]))
   const placementId = selection && 'placementId' in selection ? selection.placementId : null
   const card = placementId ? columns.flatMap((column) => column.cards).find(({ id }) => id === placementId) : undefined
   useEffect(() => {
@@ -118,7 +124,7 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
       <TransitionNotice className="board-progress surface" error={Boolean(moveError)}
         message={moveError || (moving === 'column' ? 'Сохраняем порядок колонок…'
           : moving === 'card' ? 'Сохраняем положение карточки…' : '')} />
-      <BoardColumns columns={columns} busy={busy} actions={{
+      <BoardColumns columns={columns} busy={busy} placementCounts={placementCounts} actions={{
         move,
         rename: (column) => setSelection({ kind: 'rename-column', column }),
         remove: (column) => setSelection({ kind: 'delete-column', column }),
@@ -127,7 +133,7 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
           await operation.run(() => tasks.createTask(title, board.id, columnId))
           await operation.refreshRelated(board.id)
         },
-        open: (placement) => setSelection({ kind: 'task', placementId: placement.id }),
+        open: (placement, showPlacements) => setSelection({ kind: 'task', placementId: placement.id, showPlacements }),
         move: (placement) => setSelection({ kind: 'move-card', placementId: placement.id }),
         remove: (placement) => setSelection({ kind: 'delete-card', placementId: placement.id }),
         drop: (placement, columnId, position) => moveCard(placement, columnId, position)
@@ -137,7 +143,7 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
         await operation.refresh()
       }} />
       {card && selection?.kind === 'task' &&
-        <BoardTaskDetails key={card.id} board={board} card={card} userId={userId} onClose={close} />}
+        <BoardTaskDetails key={card.id} board={board} card={card} userId={userId} onClose={close} showPlacements={selection.showPlacements} />}
       {card && selection?.kind === 'move-card' && (
         <MoveCardDialog card={card} columns={columns} onClose={close}
           onMove={(columnId, position) => moveCard(card, columnId, position)} />

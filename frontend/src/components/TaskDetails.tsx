@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { taskError } from '../api/tasks'
 import type { Task, TaskChanges, User } from '../types/api'
 import { Confirmation, Dialog } from './Dialogs'
@@ -24,15 +24,17 @@ interface TaskDetailsProps {
   onDelete?: () => Promise<void>
   afterDelete?: () => void
   onClose: () => void
+  extra?: (leave: (after: () => void) => void) => ReactNode
 }
 
-export function TaskDetails({ task, assignment, notice, onSave, onDelete, afterDelete, onClose }: TaskDetailsProps) {
+export function TaskDetails({ task, assignment, notice, onSave, onDelete, afterDelete, onClose, extra }: TaskDetailsProps) {
   const [draft, setDraft] = useState<Partial<Fields>>({})
   const [view, setView] = useState<'edit' | 'discard' | 'delete'>('edit')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [closing, setClosing] = useState(false)
+  const closeAction = useRef<() => void>(onClose)
   const fields = { ...task, ...draft }
   const prefix = useId()
   const general: Omit<TaskChanges, 'assignee_id' | 'board_id'> = {}
@@ -58,10 +60,15 @@ export function TaskDetails({ task, assignment, notice, onSave, onDelete, afterD
     setError('')
   }
 
+  function leave(after: () => void) {
+    closeAction.current = after
+    if (dirty) setView('discard')
+    else setClosing(true)
+  }
+
   function requestClose() {
     if (view !== 'edit') setView('edit')
-    else if (dirty) setView('discard')
-    else setClosing(true)
+    else leave(onClose)
   }
 
   async function save(event: FormEvent) {
@@ -83,7 +90,7 @@ export function TaskDetails({ task, assignment, notice, onSave, onDelete, afterD
 
   return (
     <Dialog title={view === 'delete' ? 'Удалить задачу целиком?' : view === 'discard' ? 'Закрыть без сохранения?' : 'Задача'}
-      onClose={requestClose} busy={pending} closing={closing} onClosed={onClose} wide>
+      onClose={requestClose} busy={pending} closing={closing} onClosed={closeAction.current} wide>
       {notice}
       {view === 'discard' && (
         <div className="form-stack">
@@ -96,7 +103,8 @@ export function TaskDetails({ task, assignment, notice, onSave, onDelete, afterD
       )}
       {view === 'delete' && onDelete && (
         <Confirmation label="Удалить задачу целиком" action="удалить задачу целиком"
-          description={<p>Задача «{task.title}» и все её размещения будут удалены без возможности восстановления.</p>}
+          description={task.is_inbox ? <p>Задача «{task.title}» будет удалена из входящих без возможности восстановления.</p>
+            : <p>Задача «{task.title}» и все её размещения будут удалены без возможности восстановления.</p>}
           onClose={() => setView('edit')} onConfirm={async () => {
             setPending(true)
             try { await onDelete() } finally { setPending(false) }
@@ -144,6 +152,7 @@ export function TaskDetails({ task, assignment, notice, onSave, onDelete, afterD
               {assignment.notice}
             </div>
           )}
+          {extra?.(leave)}
           <div className="editor-notice-slot">
             <TransitionNotice className={error ? '' : 'success'} error={Boolean(error)}
               message={error || (saved ? 'Изменения сохранены.' : '')} />

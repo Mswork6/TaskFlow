@@ -6,6 +6,11 @@ export const DialogNotice = createContext<ReactNode>(null)
 export const DialogExit = createContext<(after: () => void) => void>((after) => after())
 const DialogDismiss = createContext<(() => void) | null>(null)
 
+export function DialogCancel({ disabled }: { disabled: boolean }) {
+  const dismiss = useContext(DialogDismiss)
+  return <button type="button" className="button button-secondary" disabled={disabled} onClick={dismiss ?? undefined}>Отмена</button>
+}
+
 export function Dialog({ title, onClose, children, busy = false, wide = false, closing = false, onClosed, beforeDismiss }: {
   title: string; onClose: () => void; children: ReactNode; busy?: boolean; wide?: boolean
   closing?: boolean; onClosed?: () => void

@@ -179,7 +179,7 @@ def run(browser, origin):
     owner.goto(source_url)
     create_cards(owner, "Очередь", ["Подготовить выпуск", "Проверить выпуск"])
     tasks_in(owner, "Очередь", ["Подготовить выпуск", "Проверить выпуск"])
-    expect(card(owner, "Подготовить выпуск").locator(".task-card-meta")).to_have_count(0)
+    expect(card(owner, "Подготовить выпуск").locator(".task-card-meta-frame")).to_have_attribute("data-show", "false")
 
     source_state = api(desktop, origin, "GET", f"/boards/{source['id']}")
     original = source_state["columns"][0]["cards"][0]

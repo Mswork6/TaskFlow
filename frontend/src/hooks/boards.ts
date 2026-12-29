@@ -50,13 +50,14 @@ function unavailable(error: unknown) {
   return error instanceof ApiError && (error.status === 404 || error.status === 403)
 }
 
-export function useBoard(userId: string, id: string) {
+export function useBoard(userId: string, id: string, enabled = true) {
   const authorized = useProtectedRequest()
   const client = useQueryClient()
   const list = useBoardListCache(userId)
   const tasks = useTaskData(userId)
   return useQuery({
     queryKey: boardKey(userId, id),
+    enabled,
     queryFn: async ({ signal }) => {
       try {
         return await authorized(() => getBoard(id, signal), signal)

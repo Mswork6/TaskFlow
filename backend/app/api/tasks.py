@@ -5,7 +5,7 @@ from fastapi import APIRouter, Body, Depends, Query, Response
 
 from app.api.dependencies import ApiActor, DbSession, WebActor, require_json
 from app.core.errors import api_errors
-from app.schemas.tasks import CreateTask, SearchResult, TaskResponse, UpdateTask
+from app.schemas.tasks import CreateTask, SearchResult, TaskResponse, UpdateTask, WebTaskResponse
 from app.services import task_queries, tasks
 
 router = APIRouter(tags=["Tasks"], responses=api_errors(401, 422, 500))
@@ -31,9 +31,9 @@ async def create_task(data: CreateTask, actor: ApiActor, session: DbSession) -> 
     return await tasks.create_task(session, actor.id, data)
 
 
-@router.get("/tasks/{id}", responses=api_errors(404))
+@router.get("/tasks/{id}", response_model=WebTaskResponse | TaskResponse, responses=api_errors(404))
 async def get_task(id: UUID, actor: ApiActor, session: DbSession) -> TaskResponse:
-    return await task_queries.get_task(session, id, actor.id)
+    return await task_queries.get_task(session, id, actor.id, include_authorship=actor.method == "cookie")
 
 
 @router.patch(

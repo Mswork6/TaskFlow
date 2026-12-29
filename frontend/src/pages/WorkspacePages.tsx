@@ -1,6 +1,6 @@
 import { LogOut } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { useLocation, useOutletContext } from 'react-router-dom'
+import { useOutletContext } from 'react-router-dom'
 import { errorMessage } from '../api/client'
 import type { WorkspaceContext } from '../components/AppShell'
 import { useSession } from '../hooks/session'
@@ -18,16 +18,6 @@ export function WorkspacePage({ title, children, actions, board = false }: {
       </header>
       <div className={board ? 'board-content' : 'workspace-content'}>{children}</div>
     </>
-  )
-}
-
-export function InboxPage() {
-  const { state } = useLocation()
-  return (
-    <WorkspacePage title="Входящие">
-      {state?.unavailable && <p className="inline-notice" role="status">Доска больше недоступна.</p>}
-      <p className="placeholder">Здесь будут личные задачи.</p>
-    </WorkspacePage>
   )
 }
 

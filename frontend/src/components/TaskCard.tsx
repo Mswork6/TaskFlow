@@ -1,13 +1,13 @@
 import { useSortable } from '@dnd-kit/sortable'
-import { AlignLeft, CalendarDays, Ellipsis, GripVertical, UserRound } from 'lucide-react'
+import { AlignLeft, CalendarDays, Ellipsis, GripVertical, Layers, UserRound } from 'lucide-react'
 import type { ReactNode } from 'react'
-import type { BoardCard } from '../types/api'
+import type { BoardCard, Task } from '../types/api'
 import { ActionMenu } from './ActionMenu'
 import { priorityLabels } from './TaskDetails'
 
 export interface CardActions {
   create: (columnId: string, title: string) => Promise<void>
-  open: (card: BoardCard) => void
+  open: (card: BoardCard, showPlacements?: boolean) => void
   move: (card: BoardCard) => void
   drop: (card: BoardCard, columnId: string, position: number) => Promise<void>
   remove: (card: BoardCard) => void
@@ -21,21 +21,22 @@ function shortDate(value: string) {
   }).format(date)
 }
 
-function CardContents({ card, shared, controls }: {
-  card: BoardCard; shared: boolean; controls?: { grip: ReactNode; title: ReactNode; menu: ReactNode }
+function CardContents({ task, shared, controls, placements, onPlacements }: {
+  task: Task; shared: boolean; controls?: { grip?: ReactNode; title: ReactNode; menu: ReactNode }
+  placements?: number; onPlacements?: () => void
 }) {
-  const task = card.task
   const hasDescription = Boolean(task.description?.trim())
   const assignee = shared ? task.assignee?.email : undefined
+  const multiple = (placements ?? 0) > 1
   return (
     <>
       <div className="task-card-head">
-        {controls?.grip ?? <span className="icon-button"><GripVertical /></span>}
+        {controls ? controls.grip : <span className="icon-button"><GripVertical /></span>}
         {controls?.title ?? <span className="task-title">{task.title}</span>}
         {controls?.menu ?? <span className="icon-button"><Ellipsis /></span>}
       </div>
-      {(hasDescription || task.priority || task.due_date || assignee) && (
-        <div className="task-card-meta">
+      <div className="task-card-meta-frame" data-show={Boolean(hasDescription || task.priority || task.due_date || assignee || multiple)}>
+        <div><div className="task-card-meta">
           {hasDescription && <span title="Есть описание" aria-label="Есть описание"><AlignLeft aria-hidden /></span>}
           {task.priority && <span className={`priority-${task.priority}`}>{priorityLabels[task.priority]}</span>}
           {task.due_date && <span title={`Срок: ${task.due_date}`}>
@@ -44,25 +45,30 @@ function CardContents({ card, shared, controls }: {
           {assignee && <span className="task-assignee" title={assignee} aria-label={`Исполнитель: ${assignee}`}>
             <UserRound aria-hidden /><span>{assignee}</span>
           </span>}
-        </div>
-      )}
+          {onPlacements ? <button type="button" className="placement-badge" onClick={onPlacements}
+            data-visible={multiple} disabled={!multiple} aria-hidden={!multiple}
+            aria-label={multiple ? `Размещения задачи «${task.title}»: ${placements}` : undefined}><Layers aria-hidden />
+            {multiple && <span className="placement-number" key={placements}>{placements}</span>}</button>
+            : multiple && <span className="placement-badge"><Layers aria-hidden />{placements}</span>}
+        </div></div>
+      </div>
     </>
   )
 }
 
-export function TaskDragPreview({ card, shared }: { card: BoardCard; shared: boolean }) {
-  return <div className="task-card task-drag-preview" aria-hidden><CardContents card={card} shared={shared} /></div>
+export function TaskDragPreview({ card, shared, placements }: { card: BoardCard; shared: boolean; placements: number }) {
+  return <div className="task-card task-drag-preview" aria-hidden><CardContents task={card.task} shared={shared} placements={placements} /></div>
 }
 
-export function TaskCard({ card, shared, disabled, actions, shift }: {
-  card: BoardCard; shared: boolean; disabled: boolean; actions: CardActions; shift: number
+export function TaskCard({ card, shared, disabled, actions, shift, placements }: {
+  card: BoardCard; shared: boolean; disabled: boolean; actions: CardActions; shift: number; placements: number
 }) {
   const { task } = card
   const sortable = useSortable({ id: card.id, data: { kind: 'card', columnId: card.column_id }, disabled, transition: null })
   return (
     <li ref={sortable.setNodeRef} className="task-card" data-placement-id={card.id} data-dragging={sortable.isDragging}
       style={shift ? { transform: `translateY(${shift}px)` } : undefined}>
-      <CardContents card={card} shared={shared} controls={{
+      <CardContents task={task} shared={shared} placements={placements} onPlacements={() => actions.open(card, true)} controls={{
         grip: <button type="button" ref={sortable.setActivatorNodeRef} {...sortable.attributes} {...sortable.listeners}
           className="icon-button drag-handle" aria-disabled={disabled}
           aria-label={`Перетащить карточку «${task.title}»`} title="Перетащить карточку"><GripVertical /></button>,
@@ -74,4 +80,16 @@ export function TaskCard({ card, shared, disabled, actions, shift }: {
       }} />
     </li>
   )
+}
+
+export function InboxTaskCard({ task, onOpen, onPlace, onDelete }: {
+  task: Task; onOpen: () => void; onPlace: () => void; onDelete: () => void
+}) {
+  return <article className="task-card"><CardContents task={task} shared={false} controls={{
+    title: <button type="button" className="task-title" onClick={onOpen}>{task.title}</button>,
+    menu: <ActionMenu label={`Действия задачи «${task.title}»`} actions={[
+      { label: 'Распределить на доску', run: onPlace },
+      { label: 'Удалить задачу', run: onDelete, danger: true },
+    ]} />,
+  }} /></article>
 }

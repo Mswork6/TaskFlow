@@ -119,7 +119,7 @@ def desktop_checks(page, origin, workspace, target):
 
     dialog = details(page, first)
     width, height = dialog.evaluate("(element) => [element.offsetWidth, element.offsetHeight]")
-    assert 640 <= width <= 720 and height < 700
+    assert 640 <= width <= 720 and height < 700, (width, height)
     priority = dialog.get_by_role("combobox", name="Приоритет")
     before = priority.evaluate("(element) => element.offsetHeight")
     dialog.get_by_role("button", name="Очистить срок").click()

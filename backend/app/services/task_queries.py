@@ -7,7 +7,7 @@ from sqlalchemy.orm import aliased
 from app.core.errors import ApiError
 from app.models import Board, Task, TaskPlacement, User
 from app.schemas.auth import UserResponse
-from app.schemas.tasks import PlacementResponse, SearchResult, TaskResponse
+from app.schemas.tasks import PlacementResponse, SearchResult, TaskResponse, WebTaskResponse
 from app.services.board_access import board_access_filter, require_board_access
 
 
@@ -31,7 +31,7 @@ def _visible_placement(user_id: UUID, board_id: UUID | None = None):
 
 
 async def _read_tasks(
-    session: AsyncSession, user_id: UUID, task_ids: Select[tuple[UUID]],
+    session: AsyncSession, user_id: UUID, task_ids: Select[tuple[UUID]], *, include_authorship: bool = False,
 ) -> list[TaskResponse]:
     # Keep pagination and hydration in one SQL statement under READ COMMITTED.
     visible = (
@@ -56,6 +56,8 @@ async def _read_tasks(
     for task, card, board_type, assignee_id, assignee_email in rows:
         if task.id not in results:
             result = TaskResponse.model_validate(task, from_attributes=True)
+            if include_authorship:
+                result = WebTaskResponse(**result.model_dump(), is_author=task.created_by == user_id)
             result.assignee_id = None
             if not task.is_inbox:
                 result.created_by = None
@@ -71,11 +73,13 @@ async def _read_tasks(
     return list(results.values())
 
 
-async def get_task(session: AsyncSession, task_id: UUID, user_id: UUID) -> TaskResponse:
+async def get_task(
+    session: AsyncSession, task_id: UUID, user_id: UUID, *, include_authorship: bool = False,
+) -> TaskResponse:
     task_ids = select(Task.id).where(
         Task.id == task_id, or_(_own_inbox(user_id), _visible_placement(user_id))
     )
-    results = await _read_tasks(session, user_id, task_ids)
+    results = await _read_tasks(session, user_id, task_ids, include_authorship=include_authorship)
     if not results:
         raise task_not_found()
     return results[0]

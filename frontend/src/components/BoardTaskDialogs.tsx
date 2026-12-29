@@ -7,15 +7,20 @@ import type { BoardCard, BoardColumn, BoardDetail, TaskChanges } from '../types/
 import { Confirmation, ConfirmDialog, Dialog } from './Dialogs'
 import { TaskDetails } from './TaskDetails'
 import { TaskSelect } from './TaskFields'
+import { PlaceTaskDialog } from './PlaceTaskDialog'
+import { TaskPlacements } from './TaskPlacements'
+import { TransitionNotice } from './TransitionNotice'
 
-export function BoardTaskDetails({ board, card, userId, onClose }: {
-  board: BoardDetail; card: BoardCard; userId: string; onClose: () => void
+export function BoardTaskDetails({ board, card, userId, onClose, showPlacements }: {
+  board: BoardDetail; card: BoardCard; userId: string; onClose: () => void; showPlacements?: boolean
 }) {
   const query = useTask(userId, card.task_id)
   const shared = board.type === 'shared'
   const members = useMembers(userId, board.id, shared)
   const operation = useBoardOperation(userId, board.id)
   const cache = useTaskData(userId)
+  const [addingPlacement, setAddingPlacement] = useState(false)
+  const [placed, setPlaced] = useState(false)
   const hasPlacement = query.data?.placements.some(({ id }) => id === card.id)
   const missing = query.isSuccess && query.isFetchedAfterMount && !query.isFetching && !hasPlacement
 
@@ -39,6 +44,7 @@ export function BoardTaskDetails({ board, card, userId, onClose }: {
     </Dialog>
   )
   const task = query.data
+  const author = task.is_author ?? task.created_by === userId
   async function save(changes: TaskChanges) {
     try {
       const updated = await operation.run(() => api.updateTask(task.id, changes))
@@ -51,9 +57,14 @@ export function BoardTaskDetails({ board, card, userId, onClose }: {
       throw error
     }
   }
-  return (
+  return <>
     <TaskDetails task={task} notice={notice} onClose={onClose} onSave={save}
-      onDelete={task.created_by === userId ? async () => {
+      extra={(leave) => <>
+        <TaskPlacements task={task} current={board} userId={userId} leave={leave} focusOnOpen={showPlacements}
+          onAdd={author ? () => { setPlaced(false); setAddingPlacement(true) } : undefined} />
+        <TransitionNotice className="placement-notice success" message={placed ? 'Задача размещена на доске.' : ''} />
+      </>}
+      onDelete={author ? async () => {
         try {
           await operation.run(() => api.deleteTask(task.id))
         } catch (error) {
@@ -73,7 +84,13 @@ export function BoardTaskDetails({ board, card, userId, onClose }: {
         notice: members.isError ? retry(members.error, 'загрузить участников', members.refetch)
           : members.isPending ? <p role="status">Загружаем участников…</p> : undefined,
       } : undefined} />
-  )
+    {addingPlacement && author && <PlaceTaskDialog task={task} userId={userId} onClose={() => setAddingPlacement(false)}
+      onConflict={() => { void query.refetch() }} onPlaced={() => {
+        setAddingPlacement(false)
+        setPlaced(true)
+        void cache.refresh()
+      }} />}
+  </>
 }
 
 function maxPosition(column: BoardColumn | undefined, card: BoardCard) {

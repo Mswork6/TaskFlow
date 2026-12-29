@@ -56,6 +56,7 @@ def test_inbox_crud_patch_validation_and_isolation(client, new_user):
     assert created["is_inbox"] and created["placements"] == []
     assert created["created_at"] == created["updated_at"]
     assert client.get(INBOX, headers=headers).json() == [created]
+    assert client.get(url, headers=headers).json()["is_author"] is True
     assert client.get(INBOX, headers=outsider).json() == []
     assert client.get(TASKS, headers=outsider).json()["items"] == []
     assert client.get(url, headers=outsider).status_code == 404
@@ -221,7 +222,7 @@ def test_stale_distributed_task_candidate_is_revoked_before_hydration(
     original = task_queries._read_tasks
     resumed = False
 
-    async def hydrate_after_revocation(session, user_id, task_ids):
+    async def hydrate_after_revocation(session, user_id, task_ids, **options):
         nonlocal resumed
         cached_ids = list(await session.scalars(task_ids))
         assert UUID(hidden["id"]) in cached_ids
@@ -230,7 +231,7 @@ def test_stale_distributed_task_candidate_is_revoked_before_hydration(
         async with SessionLocal() as other_session:
             await remove_member(other_session, UUID(board["id"]), UUID(owner["id"]), UUID(member["id"]))
         resumed = True
-        return await original(session, user_id, select(Task.id).where(Task.id.in_(cached_ids)))
+        return await original(session, user_id, select(Task.id).where(Task.id.in_(cached_ids)), **options)
 
     monkeypatch.setattr(task_queries, "_read_tasks", hydrate_after_revocation)
     if detail:
@@ -294,6 +295,34 @@ def test_full_delete_compacts_both_columns_and_keeps_other_tasks(client, new_use
         result = client.get(f"{TASKS}/{saved['id']}", headers=headers).json()
         assert result["placements"][0]["position"] == position
         assert result["updated_at"] == saved["updated_at"]
+
+
+def test_web_task_details_expose_only_the_current_viewers_authorship(client, new_user):
+    _, author = new_user()
+    member, participant = new_user()
+    _, outside = new_user()
+    personal = create_board(client, author, "personal")
+    personal_column = create_column(client, personal, author, "Personal")
+    task = create_task(client, author, "Personal authorship", personal_column)
+    url = f"{TASKS}/{task['id']}"
+    result = client.get(url, headers=author).json()
+    assert result["is_author"] is True and result["created_by"] is None
+    assert "is_author" not in client.get(TASKS, headers=author).json()["items"][0]
+    assert client.get(url, headers=outside).status_code == 404
+    token = client.post(TOKEN, headers=author).json()["token"]
+    bearer = client.get(url, headers={"Authorization": f"Bearer {token}"}).json()
+    assert "is_author" not in bearer and bearer["created_by"] is None
+
+    shared = create_board(client, author)
+    shared_column = create_column(client, shared, author, "Shared")
+    assert invite(client, shared, member, author).status_code == 201
+    added = client.post(url + "/placements", headers=author, json={
+        "board_id": shared["id"], "column_id": shared_column["id"],
+    })
+    assert added.status_code == 201
+    result = client.get(url, headers=participant).json()
+    assert result["is_author"] is False
+    assert [placement["board_id"] for placement in result["placements"]] == [shared["id"]]
 
 
 def test_bearer_allowlist_and_cookie_csrf(client, new_user):

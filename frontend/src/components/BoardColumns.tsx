@@ -127,9 +127,10 @@ function ColumnDragPreview({ column, previewRef }: { column: ColumnDrag; preview
   return <div ref={host} data-lifted-column className="column-drag-preview" inert aria-hidden />
 }
 
-function SortableColumn({ column, index, total, disabled, actions, shared, cardActions, drag, concealed }: {
+function SortableColumn({ column, index, total, disabled, actions, shared, cardActions, drag, concealed, placementCounts }: {
   column: BoardColumn; index: number; total: number; disabled: boolean; actions: ColumnActions
   shared: boolean; cardActions: CardActions; drag?: CardDrag; concealed: boolean
+  placementCounts: Record<string, number>
 }) {
   const [addingTask, setAddingTask] = useState(false)
   const [keepForm, setKeepForm] = useState(false)
@@ -182,7 +183,8 @@ function SortableColumn({ column, index, total, disabled, actions, shared, cardA
         <SortableContext items={column.cards.map(({ id }) => id)} strategy={verticalListSortingStrategy}>
           <ul className="column-cards" data-projecting={Boolean(drag)}>
             {column.cards.map((card, position) => <TaskCard key={card.id} card={card} shared={shared}
-              disabled={disabled} actions={cardActions} shift={cardShift(column.id, position, drag)} />)}
+              disabled={disabled} actions={cardActions} shift={cardShift(column.id, position, drag)}
+              placements={placementCounts[card.task_id] ?? 0} />)}
           </ul>
         </SortableContext>
       </div>
@@ -203,9 +205,10 @@ function SortableColumn({ column, index, total, disabled, actions, shared, cardA
   )
 }
 
-export function BoardColumns({ columns, busy, actions, create, shared, cardActions }: {
+export function BoardColumns({ columns, busy, actions, create, shared, cardActions, placementCounts }: {
   columns: BoardColumn[]; busy: boolean; actions: ColumnActions; create: (name: string) => Promise<void>
   shared: boolean; cardActions: CardActions
+  placementCounts: Record<string, number>
 }) {
   const [adding, setAdding] = useState(false)
   const [drag, setDrag] = useState<CardDrag>()
@@ -406,18 +409,18 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
             index={index} total={columns.length} disabled={busy || columnsSettling || Boolean(pendingDrop || pendingColumn || landing)}
             concealed={column.id === (columnDrag?.id ?? (landing?.kind === 'column' ? landing.column.id : undefined))}
             actions={{ ...actions, move: async (column, position) => { await moveColumn(column, position) } }}
-            shared={shared} cardActions={cardActions} drag={drag} />)}
+            shared={shared} cardActions={cardActions} drag={drag} placementCounts={placementCounts} />)}
         </SortableContext>
         {createPortal(<DragOverlay dropAnimation={null} zIndex={40} style={{ pointerEvents: 'none' }}>
           {columnDrag ? <ColumnDragPreview column={columnDrag} previewRef={overlayNode} />
-            : drag && <TaskDragPreview card={drag.card} shared={shared} />}
+            : drag && <TaskDragPreview card={drag.card} shared={shared} placements={placementCounts[drag.card.task_id] ?? 0} />}
         </DragOverlay>, document.body)}
       </DndContext>
       {landing && createPortal(
         <div ref={landingNode} className="pointer-events-none fixed z-40"
           style={{ top: landing.rect.top, left: landing.rect.left, width: landing.rect.width }}>
           {landing.kind === 'column' ? <ColumnDragPreview column={landing.column} />
-            : <TaskDragPreview card={landing.card} shared={shared} />}
+            : <TaskDragPreview card={landing.card} shared={shared} placements={placementCounts[landing.card.task_id] ?? 0} />}
         </div>, document.body)}
       {add}
     </div>

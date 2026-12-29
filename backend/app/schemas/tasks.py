@@ -80,6 +80,10 @@ class TaskResponse(CardTask):
     placements: list[PlacementResponse] = Field(default_factory=list)
 
 
+class WebTaskResponse(TaskResponse):
+    is_author: bool
+
+
 class SearchResult(BaseModel):
     items: list[TaskResponse]
     limit: int
