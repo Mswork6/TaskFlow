@@ -112,6 +112,57 @@ def run(browser, origin):
     placements.get_by_role("button", name=shared["name"], exact=True).click()
     expect(owner).to_have_url(f"{origin}/boards/{shared['id']}")
 
+    # Inbox panel over the open board: reveal, drag into columns, error return.
+    owner.goto(f"{origin}/boards/{personal['id']}")
+    api(owner_session, origin, "POST", "/tasks", {"title": "Из панели"}, 201)
+    api(owner_session, origin, "POST", "/tasks", {"title": "Вернётся"}, 201)
+    nav = owner.get_by_role("navigation", name="Основная навигация")
+    toggle = nav.get_by_role("button", name="Входящие")
+    panel = owner.locator("#inbox-panel")
+    toggle.click()
+    expect(panel.get_by_role("button", name="Из панели", exact=True)).to_be_visible()
+    expect(panel.get_by_role("button", name="Вернётся", exact=True)).to_be_visible()
+    expect(owner.get_by_role("heading", name="Личный план", level=1)).to_be_visible()
+    expect(panel.get_by_role("button", name="Закрыть панель входящих")).to_be_focused()
+    page.wait_for_timeout(300)  # let the reveal transition finish before measuring drag coordinates
+
+    def drag_from_panel(title, destination):
+        grip = panel.get_by_role("button", name=f"Перетащить задачу «{title}» на доску")
+        start, end = grip.bounding_box(), destination.bounding_box()
+        assert start and end
+        owner.mouse.move(start["x"] + start["width"] / 2, start["y"] + start["height"] / 2)
+        owner.mouse.down()
+        owner.mouse.move(end["x"] + end["width"] / 2, end["y"] + end["height"] / 2, steps=20)
+        owner.mouse.up()
+
+    drag_from_panel("Из панели", column(owner, "Готово"))
+    expect(column(owner, "Готово").get_by_role("button", name="Из панели", exact=True)).to_be_visible()
+    expect(panel.get_by_role("button", name="Из панели", exact=True)).to_have_count(0)
+
+    endpoint = "**/api/v1/tasks/*/placements"
+    owner.route(endpoint, lambda route: route.fulfill(status=503, json={"code": "unavailable"}), times=1)
+    drag_from_panel("Вернётся", column(owner, "Черновики"))
+    expect(panel.get_by_role("button", name="Вернётся", exact=True)).to_be_visible()
+    expect(column(owner, "Черновики").get_by_role("button", name="Вернётся", exact=True)).to_have_count(0)
+    owner.wait_for_timeout(300)  # let the return flight settle before further interaction
+
+    # The placement dialog stays available as the alternative way to place.
+    inbox_action(owner, "Вернётся", "Распределить на доску")
+    modal = owner.get_by_role("dialog", name="Распределить на доску")
+    choose(modal, "Доска", personal["name"])
+    choose(modal, "Колонка", "Готово")
+    modal.get_by_role("button", name="Распределить", exact=True).click()
+    expect(owner.get_by_text("Задача размещена на доске.")).to_be_visible()
+    expect(column(owner, "Готово").get_by_role("button", name="Вернётся", exact=True)).to_be_visible()
+    expect(panel.get_by_role("button", name="Вернётся", exact=True)).to_have_count(0)
+
+    panel.get_by_role("button", name="Закрыть панель входящих").click()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(owner.get_by_role("heading", name="Личный план", level=1)).to_be_visible()
+    owner.reload()
+    expect(column(owner, "Готово").get_by_role("button", name="Из панели", exact=True)).to_be_visible()
+    expect(column(owner, "Готово").get_by_role("button", name="Вернётся", exact=True)).to_be_visible()
+
     member.goto(f"{origin}/boards/{shared['id']}")
     expect(member.get_by_role("button", name=f"Размещения задачи «{task['title']}»: 2")).to_be_visible()
     editor = details(member, task["title"])

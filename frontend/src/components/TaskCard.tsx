@@ -1,4 +1,5 @@
 import { useSortable } from '@dnd-kit/sortable'
+import type { DraggableAttributes } from '@dnd-kit/core'
 import { AlignLeft, CalendarDays, Ellipsis, GripVertical, Layers, UserRound } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { BoardCard, Task } from '../types/api'
@@ -82,14 +83,27 @@ export function TaskCard({ card, shared, disabled, actions, shift, placements }:
   )
 }
 
-export function InboxTaskCard({ task, onOpen, onPlace, onDelete }: {
-  task: Task; onOpen: () => void; onPlace: () => void; onDelete: () => void
+export interface InboxDragHandle {
+  attributes: DraggableAttributes
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- dnd-kit SyntheticListenerMap has no public type export
+  listeners: Record<string, Function> | undefined
+  setActivatorNodeRef: (element: HTMLElement | null) => void
+}
+
+export function InboxTaskCard({ task, onOpen, onPlace, onDelete, drag }: {
+  task: Task; onOpen: () => void; onPlace: () => void; onDelete: () => void; drag?: InboxDragHandle
 }) {
-  return <article className="task-card"><CardContents task={task} shared={false} controls={{
-    title: <button type="button" className="task-title" onClick={onOpen}>{task.title}</button>,
-    menu: <ActionMenu label={`Действия задачи «${task.title}»`} actions={[
-      { label: 'Распределить на доску', run: onPlace },
-      { label: 'Удалить задачу', run: onDelete, danger: true },
-    ]} />,
-  }} /></article>
+  return <article className="task-card">
+    <CardContents task={task} shared={false} controls={{
+      grip: drag?.listeners
+        ? <button type="button" ref={drag.setActivatorNodeRef} {...drag.attributes} {...drag.listeners}
+          className="icon-button drag-handle" aria-label={`Перетащить задачу «${task.title}» на доску`}
+          title="Перетащить на доску"><GripVertical /></button>
+        : <span className="icon-button"><GripVertical /></span>,
+      title: <button type="button" className="task-title" onClick={onOpen}>{task.title}</button>,
+      menu: <ActionMenu label={`Действия задачи «${task.title}»`} actions={[
+        { label: 'Распределить на доску', run: onPlace },
+        { label: 'Удалить задачу', run: onDelete, danger: true },
+      ]} />,
+    }} /></article>
 }

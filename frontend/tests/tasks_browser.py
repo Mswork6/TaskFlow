@@ -55,11 +55,11 @@ def details(page, title):
 
 def create_cards(page, column_name, titles):
     target = column(page, column_name)
+    target.get_by_role("button", name="Добавить задачу").click()
+    field = target.get_by_label("Название")
+    expect(field).to_be_focused()
+    expect(field).to_have_value("")
     for index, title in enumerate(titles):
-        target.get_by_role("button", name="Добавить задачу").click()
-        field = target.get_by_label("Название")
-        expect(field).to_be_focused()
-        expect(field).to_have_value("")
         field.fill(title)
         if index == 0:
             api = "**/api/v1/tasks"
@@ -71,8 +71,13 @@ def create_cards(page, column_name, titles):
             page.unroute(api, reject)
         field.press("Enter")
         expect(target.get_by_role("button", name=title, exact=True)).to_be_visible()
-        expect(target.get_by_role("button", name="Добавить задачу")).to_be_visible()
-        expect(target.get_by_label("Название")).to_have_count(0)
+        # The form stays open for the next task; the title is cleared and focused again.
+        expect(field).to_be_focused()
+        expect(field).to_have_value("")
+        expect(target.get_by_role("button", name="Добавить задачу")).not_to_be_visible()
+    field.press("Escape")
+    expect(target.get_by_role("button", name="Добавить задачу")).to_be_visible()
+    expect(target.get_by_label("Название")).to_have_count(0)
 
 
 def drag(page, title, destination):

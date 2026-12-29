@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
 import { getTask, listBoardTasks, listInbox } from '../api/tasks'
-import type { BoardDetail, Placement, TaskDetail } from '../types/api'
+import type { BoardCard, BoardDetail, Placement, TaskDetail } from '../types/api'
 import { projectPlacement } from '../types/placementOrder'
 import { useProtectedRequest } from './protectedRequest'
 import { accountKey, useSession } from './session'
@@ -57,12 +57,12 @@ export function useTaskData(userId: string) {
   const client = useQueryClient()
   const { isCurrent } = useSession()
   return {
-    applyPlacement(placement: Placement) {
+    applyPlacement(placement: Placement, card?: BoardCard) {
       if (!isCurrent()) return
       const key = [...boardDetailsKey(userId), placement.board_id]
       void client.cancelQueries({ queryKey: key })
       client.setQueryData<BoardDetail | null>(key, (board) =>
-        board ? { ...board, columns: projectPlacement(board.columns, placement) } : board)
+        board ? { ...board, columns: projectPlacement(board.columns, placement, card) } : board)
     },
     forgetBoard(id: string) {
       if (!isCurrent()) return

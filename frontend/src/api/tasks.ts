@@ -9,8 +9,8 @@ export const listBoardTasks = (boardId: string, offset: number, signal: AbortSig
   request<TaskSearchResult>(`/tasks?board_id=${boardId}&limit=100&offset=${offset}`, { signal })
 export const createTask = (title: string, boardId?: string, columnId?: string) =>
   request<TaskDetail>('/tasks', { method: 'POST', body: { title, board_id: boardId, column_id: columnId } })
-export const addPlacement = (id: string, boardId: string, columnId: string) =>
-  request<Placement>(`/tasks/${id}/placements`, { method: 'POST', body: { board_id: boardId, column_id: columnId } })
+export const addPlacement = (id: string, boardId: string, columnId: string, position?: number) =>
+  request<Placement>(`/tasks/${id}/placements`, { method: 'POST', body: { board_id: boardId, column_id: columnId, position } })
 export const updateTask = (id: string, body: TaskChanges) =>
   request<TaskDetail>(`/tasks/${id}`, { method: 'PATCH', body })
 export const movePlacement = (id: string, columnId: string, position: number) =>

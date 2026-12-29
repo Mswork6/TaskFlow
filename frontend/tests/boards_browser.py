@@ -42,9 +42,14 @@ def create_board(page, name, shared=False):
 
 def create_column(page, name):
     page.get_by_role("button", name="Добавить колонку").click()
-    page.get_by_label("Название").fill(name)
+    # The inbox panel also exposes a name field; scope to the column form.
+    field = page.locator(".column-add").get_by_label("Название")
+    field.fill(name)
     page.get_by_role("button", name="Добавить", exact=True).click()
     expect(page.get_by_role("heading", name=name, exact=True, level=2)).to_be_visible()
+    # The sequential form stays open; close it for the following steps.
+    field.press("Escape")
+    expect(page.get_by_role("button", name="Добавить колонку")).to_be_visible()
 
 
 def rename(page, menu, command, name):
@@ -399,7 +404,7 @@ def scenario(browser, origin):
     owner.goto(shared_url)
     expect(owner.get_by_role("heading", name="Роадмап", level=1)).to_be_visible()
     owner.get_by_role("button", name="Добавить колонку").click()
-    owner.get_by_label("Название").fill("Просроченная сессия")
+    owner.locator(".column-add").get_by_label("Название").fill("Просроченная сессия")
     owner_context.clear_cookies()
     with owner.expect_response(lambda response: response.url.endswith("/columns") and response.status == 401):
         owner.get_by_role("button", name="Добавить", exact=True).click()

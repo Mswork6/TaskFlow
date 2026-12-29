@@ -4,15 +4,16 @@ import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router
 import * as api from '../api/boards'
 import * as tasks from '../api/tasks'
 import { ActionMenu } from '../components/ActionMenu'
-import type { WorkspaceContext } from '../components/AppShell'
+import { useInboxPanel, type WorkspaceContext } from '../components/AppShell'
 import { BoardColumns } from '../components/BoardColumns'
 import { BoardTaskDetails, DeleteCardDialog, MoveCardDialog } from '../components/BoardTaskDialogs'
 import { ConfirmDialog, Dialog, DialogNotice, NameForm } from '../components/Dialogs'
+import { InboxSection } from '../components/InboxSection'
 import { MembersDialog } from '../components/MembersDialog'
 import { TransitionNotice } from '../components/TransitionNotice'
 import { useBoard, useBoardListCache, useBoardOperation, useBoards } from '../hooks/boards'
 import { useBoardPlacements, useTaskData } from '../hooks/taskData'
-import type { BoardCard, BoardColumn, BoardDetail } from '../types/api'
+import type { BoardCard, BoardColumn, BoardDetail, TaskDetail } from '../types/api'
 import { WorkspacePage } from './WorkspacePages'
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
@@ -57,6 +58,7 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
   const [moveError, setMoveError] = useState('')
   const operation = useBoardOperation(userId, board.id)
   const taskData = useTaskData(userId)
+  const inbox = useInboxPanel()
   const list = useBoardListCache(userId)
   const navigate = useNavigate()
   const close = useCallback(() => setSelection(null), [])
@@ -106,6 +108,15 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
     }
   }
 
+  // Places an inbox task dropped onto a board column, replacing the optimistic
+  // projection with the authoritative placement.
+  async function placeInbox(task: TaskDetail, columnId: string, position: number) {
+    const placed = await operation.run(() => tasks.addPlacement(task.id, board.id, columnId, position))
+    taskData.updateInbox(task, true)
+    taskData.applyPlacement(placed, { ...placed, task })
+    await operation.refreshRelated(board.id)
+  }
+
   const controls = (
     <>
       <button className="button button-secondary board-members-button" disabled={busy} aria-label={membersLabel} title={membersLabel}
@@ -124,7 +135,8 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
       <TransitionNotice className="board-progress surface" error={Boolean(moveError)}
         message={moveError || (moving === 'column' ? 'Сохраняем порядок колонок…'
           : moving === 'card' ? 'Сохраняем положение карточки…' : '')} />
-      <BoardColumns columns={columns} busy={busy} placementCounts={placementCounts} actions={{
+      <BoardColumns columns={columns} busy={busy} placementCounts={placementCounts}
+        inbox={inbox.slot ? { element: inbox.slot, content: <InboxSection />, drop: placeInbox } : undefined} actions={{
         move,
         rename: (column) => setSelection({ kind: 'rename-column', column }),
         remove: (column) => setSelection({ kind: 'delete-column', column }),

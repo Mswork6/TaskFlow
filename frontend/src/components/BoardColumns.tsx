@@ -4,20 +4,27 @@ import { closestCenter, DndContext, DragOverlay, KeyboardSensor, PointerSensor, 
 import { horizontalListSortingStrategy, SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, Plus } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { taskError } from '../api/tasks'
-import type { BoardCard, BoardColumn, Placement } from '../types/api'
+import type { BoardCard, BoardColumn, Placement, TaskDetail } from '../types/api'
 import { projectColumn } from '../types/columnOrder'
 import { projectPlacement } from '../types/placementOrder'
 import { ActionMenu } from './ActionMenu'
 import { NameForm } from './Dialogs'
+import { InboxDragContext, InboxDragItem } from './InboxSection'
 import { TaskCard, TaskDragPreview, type CardActions } from './TaskCard'
 
 interface ColumnActions {
   rename: (column: BoardColumn) => void
   remove: (column: BoardColumn) => void
   move: (column: BoardColumn, position: number) => Promise<void>
+}
+
+export interface InboxPanelLink {
+  element: HTMLElement
+  content: ReactNode
+  drop: (task: TaskDetail, columnId: string, position: number) => Promise<void>
 }
 
 const motionDuration = 210
@@ -27,11 +34,19 @@ const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').match
 type Slot = { columnId: string; position: number }
 type CardDrag = { card: BoardCard; height: number; slot: Slot }
 type ColumnDrag = { id: string; snapshot: HTMLElement; scrollTop: number }
-type Landing = ({ kind: 'card'; card: BoardCard } | { kind: 'column'; column: ColumnDrag }) & {
+type Landing = ({ kind: 'card'; card: BoardCard } | { kind: 'inbox'; card: BoardCard }
+  | { kind: 'column'; column: ColumnDrag }) & {
   rect: { top: number; left: number; width: number }; finish?: () => void
 }
 const itemSelector = { card: '[data-placement-id]', column: '[data-column-id]' }
 const itemAttribute = { card: 'data-placement-id', column: 'data-column-id' }
+type FlipKind = 'card' | 'column'
+
+// An inbox task has no placement yet; the empty column id keeps the shift and
+// slot logic working as if it came from outside the board.
+function inboxCard(task: TaskDetail): BoardCard {
+  return { id: `inbox:${task.id}`, task_id: task.id, board_id: '', column_id: '', position: 0, task }
+}
 
 const collisionDetection: CollisionDetection = (args) => {
   const kind = args.active.data.current?.kind
@@ -189,12 +204,13 @@ function SortableColumn({ column, index, total, disabled, actions, shared, cardA
         </SortableContext>
       </div>
       <div className="column-task-add" onKeyDown={(event) => {
-        if (event.key === 'Escape' && !disabled && addingTask) closeTaskForm()
+        // Closing the form is always safe, even while the board reconciles.
+        if (event.key === 'Escape' && addingTask) closeTaskForm()
       }}>
         <div ref={taskForm} className="inline-reveal" data-expanded={addingTask} inert={!addingTask}>
-          <div>{(addingTask || keepForm) && <NameForm key={formVersion} action="создать задачу" submitLabel="Добавить"
+          <div>{(addingTask || keepForm) && <NameForm key={formVersion} sequential action="создать задачу" submitLabel="Добавить"
             onClose={closeTaskForm} describeError={(error) => taskError(error, 'создать задачу')}
-            onSave={async (title) => { await cardActions.create(column.id, title); closeTaskForm() }} />}</div>
+            onSave={async (title) => { await cardActions.create(column.id, title) }} />}</div>
         </div>
         <div className="inline-reveal" data-expanded={!addingTask} inert={addingTask}>
           <div><button ref={addTaskButton} type="button" className="button add-task-button" disabled={disabled}
@@ -205,40 +221,62 @@ function SortableColumn({ column, index, total, disabled, actions, shared, cardA
   )
 }
 
-export function BoardColumns({ columns, busy, actions, create, shared, cardActions, placementCounts }: {
+export function BoardColumns({ columns, busy, actions, create, shared, cardActions, placementCounts, inbox }: {
   columns: BoardColumn[]; busy: boolean; actions: ColumnActions; create: (name: string) => Promise<void>
   shared: boolean; cardActions: CardActions
   placementCounts: Record<string, number>
+  inbox?: InboxPanelLink
 }) {
   const [adding, setAdding] = useState(false)
   const [drag, setDrag] = useState<CardDrag>()
   const [columnDrag, setColumnDrag] = useState<ColumnDrag>()
-  const [pendingDrop, setPendingDrop] = useState<Placement>()
+  const [pendingDrop, setPendingDrop] = useState<{ placement: Placement; card: BoardCard }>()
   const [pendingColumn, setPendingColumn] = useState<{ id: string; position: number }>()
   const [landing, setLanding] = useState<Landing>()
   const [columnsSettling, setColumnsSettling] = useState(false)
   const overlayNode = useRef<HTMLDivElement>(null)
   const landingNode = useRef<HTMLDivElement>(null)
   const board = useRef<HTMLDivElement>(null)
-  const firstRects = useRef<{ kind: Landing['kind']; positions: Map<string, DOMRect> } | undefined>(undefined)
+  const firstRects = useRef<{ kind: FlipKind; positions: Map<string, DOMRect> } | undefined>(undefined)
+  const idleSnapshot = useRef<{ cards: Map<string, DOMRect>; columns: Map<string, DOMRect>; add: DOMRect | undefined } | undefined>(undefined)
+  const settleBlocked = Boolean(drag || columnDrag || pendingDrop || pendingColumn || landing || columnsSettling)
+  function measureIdle() {
+    const cards = new Map<string, DOMRect>()
+    const cols = new Map<string, DOMRect>()
+    let add: DOMRect | undefined
+    const root = board.current
+    if (root) {
+      root.querySelectorAll<HTMLElement>(itemSelector.column).forEach((element) => {
+        const id = element.getAttribute(itemAttribute.column)
+        if (id) cols.set(id, element.getBoundingClientRect())
+      })
+      root.querySelectorAll<HTMLElement>(itemSelector.card).forEach((element) => {
+        const id = element.getAttribute(itemAttribute.card)
+        if (id) cards.set(id, element.getBoundingClientRect())
+      })
+      add = root.querySelector<HTMLElement>('.column-add')?.getBoundingClientRect()
+    }
+    return { cards, columns: cols, add }
+  }
   const visualColumns = pendingColumn ? projectColumn(columns, pendingColumn.id, pendingColumn.position)
-    : pendingDrop ? projectPlacement(columns, pendingDrop) : columns
+    : pendingDrop ? projectPlacement(columns, pendingDrop.placement, pendingDrop.card) : columns
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: keyboardCoordinates }),
   )
   const findCard = (id: string | number) => columns.flatMap(({ cards }) => cards).find((card) => card.id === id)
-  function moveColumn(column: BoardColumn, position: number, arrived = Promise.resolve(), lifted = false) {
-    if (busy || pendingColumn || position < 0 || column.position === position) return
+  function moveColumn(column: BoardColumn, position: number, arrived?: Promise<void>, lifted = false) {
+    if (busy || pendingColumn || position < 0 || column.position === position) return undefined
     if (!lifted) rememberPositions(undefined, 'column')
+    const settled = arrived ?? Promise.resolve()
     setPendingColumn({ id: column.id, position })
     // Keep rendering the projection until the landing and server reconciliation are settled.
-    return Promise.allSettled([arrived, actions.move(column, position)]).then(() => {
+    return Promise.allSettled([settled, actions.move(column, position)]).then(() => {
       rememberPositions(undefined, 'column')
       setPendingColumn(undefined)
     })
   }
-  function rememberPositions(except?: string, kind: Landing['kind'] = 'card') {
+  function rememberPositions(except?: string, kind: FlipKind = 'card') {
     if (reducedMotion()) return
     const positions = new Map<string, DOMRect>()
     firstRects.current = { kind, positions }
@@ -250,20 +288,46 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
   useLayoutEffect(() => {
     const previous = firstRects.current
     firstRects.current = undefined
-    if (!previous) return
+    const now = measureIdle()
+    const last = idleSnapshot.current
+    idleSnapshot.current = settleBlocked ? undefined : now
     const animations: Animation[] = []
-    board.current?.querySelectorAll<HTMLElement>(itemSelector[previous.kind]).forEach((element) => {
-      const old = previous.positions.get(element.getAttribute(itemAttribute[previous.kind]) ?? '')
-      if (!old) return
+    let movedColumns = false
+    const shift = (element: HTMLElement, old: DOMRect) => {
       for (const animation of element.getAnimations()) animation.cancel()
       const rect = element.getBoundingClientRect()
       const x = old.x - rect.x
       const y = old.y - rect.y
-      if (Math.abs(x) < 1 && Math.abs(y) < 1) return
+      if (Math.abs(x) < 1 && Math.abs(y) < 1) return false
       animations.push(element.animate([{ transform: `translate(${x}px,${y}px)` }, { transform: 'none' }],
         { duration: motionDuration, easing: motionEase }))
-    })
-    if (previous.kind === 'column' && animations.length) {
+      return true
+    }
+    const appear = (element: HTMLElement) => animations.push(element.animate(
+      [{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }],
+      { duration: motionDuration, easing: motionEase }))
+    if (previous) {
+      board.current?.querySelectorAll<HTMLElement>(itemSelector[previous.kind]).forEach((element) => {
+        const old = previous.positions.get(element.getAttribute(itemAttribute[previous.kind]) ?? '')
+        if (old) shift(element, old)
+      })
+      movedColumns = previous.kind === 'column' && animations.length > 0
+    } else if (!settleBlocked && !reducedMotion() && last) {
+      // Idle data change (column or card added or removed): reconcile smoothly.
+      board.current?.querySelectorAll<HTMLElement>(itemSelector.column).forEach((element) => {
+        const id = element.getAttribute(itemAttribute.column) ?? ''
+        const old = last.columns.get(id)
+        if (old ? shift(element, old) : (appear(element), true)) movedColumns = true
+      })
+      board.current?.querySelectorAll<HTMLElement>(itemSelector.card).forEach((element) => {
+        const id = element.getAttribute(itemAttribute.card) ?? ''
+        const old = last.cards.get(id)
+        if (old) shift(element, old); else appear(element)
+      })
+      const addElement = board.current?.querySelector<HTMLElement>('.column-add')
+      if (addElement && last.add) shift(addElement, last.add)
+    }
+    if (movedColumns && animations.length) {
       setColumnsSettling(true)
       void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => setColumnsSettling(false))
     }
@@ -271,11 +335,14 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
   useLayoutEffect(() => {
     if (!landing) return
     const preview = landingNode.current
-    const target = board.current?.querySelector<HTMLElement>(landing.kind === 'card'
-      ? `[data-placement-id="${landing.card.id}"]` : `[data-column-id="${landing.column.id}"]`)
+    const target = landing.kind === 'column'
+      ? board.current?.querySelector<HTMLElement>(`[data-column-id="${landing.column.id}"]`)
+      : landing.kind === 'inbox'
+        ? document.querySelector<HTMLElement>(`[data-inbox-id="${landing.card.task_id}"]`)
+        : board.current?.querySelector<HTMLElement>(`[data-placement-id="${landing.card.id}"]`)
     if (!preview || !target) { landing.finish?.(); setLanding(undefined); return }
     const rect = target.getBoundingClientRect()
-    if (landing.kind === 'card') target.style.visibility = 'hidden'
+    if (landing.kind !== 'column') target.style.visibility = 'hidden'
     const animation = preview.animate([
       { transform: 'none' },
       { transform: `translate(${rect.left - landing.rect.left}px,${rect.top - landing.rect.top}px)` },
@@ -286,7 +353,7 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
     }
     return () => {
       animation.cancel()
-      if (landing.kind === 'card') target.style.visibility = ''
+      if (landing.kind !== 'column') target.style.visibility = ''
     }
   }, [landing])
 
@@ -314,7 +381,9 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
     }
     rememberPositions(drag?.card.id)
     const rect = event?.active.rect.current.translated
-    if (drag && rect && !reducedMotion()) setLanding({ kind: 'card', card: drag.card, rect })
+    if (drag && rect && !reducedMotion()) {
+      setLanding(drag.card.column_id === '' ? { kind: 'inbox', card: drag.card, rect } : { kind: 'card', card: drag.card, rect })
+    }
     setDrag(undefined)
   }
 
@@ -336,6 +405,10 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
       if (column) void moveColumn(column, position, arrived, true)
       return
     }
+    if (event.active.data.current?.kind === 'inbox') {
+      commitInboxDrag(event)
+      return
+    }
     const card = findCard(event.active.id)
     const slot = card && slotAt(event, card)
     if (busy || pendingDrop || !card || !slot || (card.column_id === slot.columnId && card.position === slot.position)) {
@@ -347,8 +420,8 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
     const arrived = rect && !reducedMotion()
       ? new Promise<void>((finish) => setLanding({ kind: 'card', card, rect, finish }))
       : Promise.resolve()
-    setPendingDrop({ id: card.id, task_id: card.task_id, board_id: card.board_id,
-      column_id: slot.columnId, position: slot.position })
+    setPendingDrop({ placement: { id: card.id, task_id: card.task_id, board_id: card.board_id,
+      column_id: slot.columnId, position: slot.position }, card })
     setDrag(undefined)
     // Keep the visual order until both the landing animation and the authoritative response are settled.
     void Promise.allSettled([arrived, cardActions.drop(card, slot.columnId, slot.position)]).then(() => {
@@ -356,12 +429,46 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
       setPendingDrop(undefined)
     })
   }
+
+  function commitInboxDrag(event: DragEndEvent) {
+    const task = (event.active.data.current as { task: TaskDetail }).task
+    const card = inboxCard(task)
+    const slot = slotAt(event, card)
+    if (!inbox || busy || pendingDrop || !slot) {
+      cancelDrag(event)
+      return
+    }
+    rememberPositions()
+    const rect = event.active.rect.current.translated
+    const arrived = rect && !reducedMotion()
+      ? new Promise<void>((finish) => setLanding({ kind: 'card', card, rect, finish }))
+      : Promise.resolve()
+    setPendingDrop({ placement: { id: card.id, task_id: task.id, board_id: '',
+      column_id: slot.columnId, position: slot.position }, card })
+    setDrag(undefined)
+    // On success the placement replaces the projection; on failure the preview
+    // flies back to the row it started from.
+    void Promise.allSettled([arrived, inbox.drop(task, slot.columnId, slot.position)]).then(([dropped]) => {
+      if (dropped.status === 'rejected') {
+        rememberPositions()
+        if (rect && !reducedMotion()) setLanding({ kind: 'inbox', card, rect })
+      } else {
+        rememberPositions()
+      }
+      setPendingDrop(undefined)
+    })
+  }
   const add = (
-    <div className="column-add">
+    <div className="column-add" data-add-form>
       {adding ? (
         <div className="surface p-3" onKeyDown={(event) => { if (event.key === 'Escape' && !busy) setAdding(false) }}>
-          <NameForm action="создать колонку" submitLabel="Добавить" onClose={() => setAdding(false)}
-            onSave={async (name) => { await create(name); setAdding(false) }} />
+          <NameForm sequential action="создать колонку" submitLabel="Добавить" onClose={() => setAdding(false)}
+            onSave={async (name) => {
+              await create(name)
+              // Follow the form as it shifts right past the new column.
+              requestAnimationFrame(() => board.current?.scrollTo({
+                left: board.current.scrollWidth, behavior: reducedMotion() ? 'auto' : 'smooth' }))
+            }} />
         </div>
       ) : <button className="button button-secondary" disabled={busy} onClick={() => setAdding(true)}>
         <Plus />Добавить колонку
@@ -389,6 +496,13 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
               scrollTop: source.querySelector('.column-card-area')?.scrollTop ?? 0 })
             return
           }
+          if (active.data.current?.kind === 'inbox') {
+            const task = (active.data.current as { task: TaskDetail }).task
+            const card = inboxCard(task)
+            setDrag({ card, height: active.rect.current.initial?.height ?? 64,
+              slot: { columnId: '', position: 0 } })
+            return
+          }
           if (active.data.current?.kind !== 'card') return
           const card = findCard(active.id)
           if (card) setDrag({ card, height: active.rect.current.initial?.height ??
@@ -398,7 +512,8 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
         onDragMove={showSlot} onDragOver={showSlot} onDragCancel={cancelDrag} accessibility={{
         screenReaderInstructions: { draggable: 'Пробел — захват и сброс. Стрелки меняют положение. Escape отменяет перенос.' },
         announcements: {
-          onDragStart: ({ active }) => active.data.current?.kind === 'column' ? 'Колонка захвачена.' : 'Карточка захвачена.',
+          onDragStart: ({ active }) => active.data.current?.kind === 'column' ? 'Колонка захвачена.'
+            : active.data.current?.kind === 'inbox' ? 'Задача из входящих захвачена.' : 'Карточка захвачена.',
           onDragOver: ({ over }) => over ? 'Выбрана позиция.' : undefined,
           onDragEnd: ({ over }) => over ? 'Перенос завершён.' : 'Перенос отменён.',
           onDragCancel: () => 'Перенос отменён.',
@@ -411,6 +526,9 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
             actions={{ ...actions, move: async (column, position) => { await moveColumn(column, position) } }}
             shared={shared} cardActions={cardActions} drag={drag} placementCounts={placementCounts} />)}
         </SortableContext>
+        {inbox && createPortal(
+          <InboxDragContext.Provider value={InboxDragItem}>{inbox.content}</InboxDragContext.Provider>,
+          inbox.element)}
         {createPortal(<DragOverlay dropAnimation={null} zIndex={40} style={{ pointerEvents: 'none' }}>
           {columnDrag ? <ColumnDragPreview column={columnDrag} previewRef={overlayNode} />
             : drag && <TaskDragPreview card={drag.card} shared={shared} placements={placementCounts[drag.card.task_id] ?? 0} />}
