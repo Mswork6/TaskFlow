@@ -133,8 +133,20 @@ function SortableColumn({ column, index, total, disabled, actions, shared, cardA
 }) {
   const [addingTask, setAddingTask] = useState(false)
   const [keepForm, setKeepForm] = useState(false)
+  const [formVersion, setFormVersion] = useState(0)
+  const addTaskButton = useRef<HTMLButtonElement>(null)
+  const taskForm = useRef<HTMLDivElement>(null)
+  function closeTaskForm() {
+    setAddingTask(false)
+    requestAnimationFrame(() => addTaskButton.current?.focus())
+  }
   useEffect(() => {
-    if (addingTask) { setKeepForm(true); return }
+    if (addingTask) {
+      setKeepForm(true)
+      const timer = window.setTimeout(() => taskForm.current?.querySelector('input')?.focus({ preventScroll: true }),
+        reducedMotion() ? 0 : 160)
+      return () => window.clearTimeout(timer)
+    }
     const timer = window.setTimeout(() => setKeepForm(false), reducedMotion() ? 0 : 160)
     return () => window.clearTimeout(timer)
   }, [addingTask])
@@ -175,16 +187,16 @@ function SortableColumn({ column, index, total, disabled, actions, shared, cardA
         </SortableContext>
       </div>
       <div className="column-task-add" onKeyDown={(event) => {
-        if (event.key === 'Escape' && !disabled && addingTask) setAddingTask(false)
+        if (event.key === 'Escape' && !disabled && addingTask) closeTaskForm()
       }}>
-        <div className="inline-reveal" data-expanded={addingTask} inert={!addingTask}>
-          <div>{(addingTask || keepForm) && <NameForm action="создать задачу" submitLabel="Добавить"
-            onClose={() => setAddingTask(false)} resetOnSave describeError={(error) => taskError(error, 'создать задачу')}
-            onSave={(title) => cardActions.create(column.id, title)} />}</div>
+        <div ref={taskForm} className="inline-reveal" data-expanded={addingTask} inert={!addingTask}>
+          <div>{(addingTask || keepForm) && <NameForm key={formVersion} action="создать задачу" submitLabel="Добавить"
+            onClose={closeTaskForm} describeError={(error) => taskError(error, 'создать задачу')}
+            onSave={async (title) => { await cardActions.create(column.id, title); closeTaskForm() }} />}</div>
         </div>
         <div className="inline-reveal" data-expanded={!addingTask} inert={addingTask}>
-          <div><button type="button" className="button add-task-button" disabled={disabled}
-            onClick={() => setAddingTask(true)}><Plus />Добавить задачу</button></div>
+          <div><button ref={addTaskButton} type="button" className="button add-task-button" disabled={disabled}
+            onClick={() => { setFormVersion((version) => version + 1); setAddingTask(true) }}><Plus />Добавить задачу</button></div>
         </div>
       </div>
     </section>
@@ -213,6 +225,16 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
     useSensor(KeyboardSensor, { coordinateGetter: keyboardCoordinates }),
   )
   const findCard = (id: string | number) => columns.flatMap(({ cards }) => cards).find((card) => card.id === id)
+  function moveColumn(column: BoardColumn, position: number, arrived = Promise.resolve(), lifted = false) {
+    if (busy || pendingColumn || position < 0 || column.position === position) return
+    if (!lifted) rememberPositions(undefined, 'column')
+    setPendingColumn({ id: column.id, position })
+    // Keep rendering the projection until the landing and server reconciliation are settled.
+    return Promise.allSettled([arrived, actions.move(column, position)]).then(() => {
+      rememberPositions(undefined, 'column')
+      setPendingColumn(undefined)
+    })
+  }
   function rememberPositions(except?: string, kind: Landing['kind'] = 'card') {
     if (reducedMotion()) return
     const positions = new Map<string, DOMRect>()
@@ -308,13 +330,7 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
       const column = columns.find(({ id }) => id === event.active.id)
       const position = columns.findIndex(({ id }) => id === event.over?.id)
       const arrived = landColumn(event)
-      if (busy || pendingColumn || !column || position < 0 || column.position === position) return
-      setPendingColumn({ id: column.id, position })
-      // Query updates may arrive before the animation. Keep rendering the projected order until both settle.
-      void Promise.allSettled([arrived, actions.move(column, position)]).then(() => {
-        rememberPositions(undefined, 'column')
-        setPendingColumn(undefined)
-      })
+      if (column) void moveColumn(column, position, arrived, true)
       return
     }
     const card = findCard(event.active.id)
@@ -389,7 +405,8 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
           {visualColumns.map((column, index) => <SortableColumn key={column.id} column={column}
             index={index} total={columns.length} disabled={busy || columnsSettling || Boolean(pendingDrop || pendingColumn || landing)}
             concealed={column.id === (columnDrag?.id ?? (landing?.kind === 'column' ? landing.column.id : undefined))}
-            actions={actions} shared={shared} cardActions={cardActions} drag={drag} />)}
+            actions={{ ...actions, move: async (column, position) => { await moveColumn(column, position) } }}
+            shared={shared} cardActions={cardActions} drag={drag} />)}
         </SortableContext>
         {createPortal(<DragOverlay dropAnimation={null} zIndex={40} style={{ pointerEvents: 'none' }}>
           {columnDrag ? <ColumnDragPreview column={columnDrag} previewRef={overlayNode} />

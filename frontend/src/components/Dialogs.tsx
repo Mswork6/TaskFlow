@@ -81,16 +81,14 @@ interface NameFormProps {
   onClose: () => void
   children?: ReactNode
   describeError?: (failure: unknown) => string
-  resetOnSave?: boolean
 }
 
-export function NameForm({ initial = '', action, submitLabel, onSave, onClose, children, describeError, resetOnSave }: NameFormProps) {
+export function NameForm({ initial = '', action, submitLabel, onSave, onClose, children, describeError }: NameFormProps) {
   const dismiss = useContext(DialogDismiss)
   const [name, setName] = useState(initial)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const inputId = useId()
-  const input = useRef<HTMLInputElement>(null)
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (pending) return
@@ -102,10 +100,6 @@ export function NameForm({ initial = '', action, submitLabel, onSave, onClose, c
     setError('')
     try {
       await onSave(name.trim())
-      if (resetOnSave) {
-        setName('')
-        requestAnimationFrame(() => input.current?.focus())
-      }
     } catch (failure) {
       setError(describeError ? describeError(failure) : boardError(failure, action))
     } finally {
@@ -116,7 +110,7 @@ export function NameForm({ initial = '', action, submitLabel, onSave, onClose, c
     <form className="form-stack" data-dirty={name !== initial} onSubmit={submit} noValidate>
       <div className="field">
         <label htmlFor={inputId}>Название</label>
-        <input id={inputId} ref={input} required autoFocus value={name} disabled={pending}
+        <input id={inputId} required autoFocus value={name} disabled={pending}
           aria-describedby={error ? `${inputId}-error` : undefined}
           onChange={(event) => { setName(event.target.value); setError('') }} />
       </div>

@@ -107,6 +107,7 @@
   .column-card-area { @apply min-h-16 flex-1 overflow-y-auto px-0.5 py-2; }
   .column-cards { @apply grid gap-2; }
   .column-task-add { @apply shrink-0 pt-1; }
+  .column-task-add .form-stack { @apply p-1; }
   .add-task-button { @apply w-full justify-start text-link hover:bg-selected; }
   .task-card, .task-drag-preview { @apply wrap-anywhere rounded-md border border-line bg-white p-2; }
   .task-card[data-dragging="true"] { @apply invisible; }

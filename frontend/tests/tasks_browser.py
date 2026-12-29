@@ -55,13 +55,24 @@ def details(page, title):
 
 def create_cards(page, column_name, titles):
     target = column(page, column_name)
-    target.get_by_role("button", name="Добавить задачу").click()
-    for title in titles:
-        target.get_by_label("Название").fill(title)
-        target.get_by_label("Название").press("Enter")
+    for index, title in enumerate(titles):
+        target.get_by_role("button", name="Добавить задачу").click()
+        field = target.get_by_label("Название")
+        expect(field).to_be_focused()
+        expect(field).to_have_value("")
+        field.fill(title)
+        if index == 0:
+            api = "**/api/v1/tasks"
+            reject = lambda route: route.fulfill(status=503, json={"code": "unavailable"})
+            page.route(api, reject, times=1)
+            field.press("Enter")
+            expect(target.get_by_role("alert")).to_be_visible()
+            expect(field).to_have_value(title)
+            page.unroute(api, reject)
+        field.press("Enter")
         expect(target.get_by_role("button", name=title, exact=True)).to_be_visible()
-        expect(target.get_by_label("Название")).to_have_value("")
-    target.get_by_role("button", name="Отмена").click()
+        expect(target.get_by_role("button", name="Добавить задачу")).to_be_visible()
+        expect(target.get_by_label("Название")).to_have_count(0)
 
 
 def drag(page, title, destination):
