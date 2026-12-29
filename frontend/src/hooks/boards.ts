@@ -4,9 +4,10 @@ import { ApiError } from '../api/client'
 import type { BoardSummary } from '../types/api'
 import { useProtectedRequest } from './protectedRequest'
 import { accountKey, useSession } from './session'
+import { boardDetailsKey, useTaskData } from './taskData'
 
 const listKey = (userId: string) => [...accountKey, userId, 'boards'] as const
-const boardKey = (userId: string, id: string) => [...accountKey, userId, 'board', id] as const
+const boardKey = (userId: string, id: string) => [...boardDetailsKey(userId), id] as const
 const membersKey = (userId: string, id: string) => [...accountKey, userId, 'members', id] as const
 
 export function useBoards(userId: string) {
@@ -52,6 +53,7 @@ export function useBoard(userId: string, id: string) {
   const authorized = useProtectedRequest()
   const client = useQueryClient()
   const list = useBoardListCache(userId)
+  const tasks = useTaskData(userId)
   return useQuery({
     queryKey: boardKey(userId, id),
     queryFn: async ({ signal }) => {
@@ -60,6 +62,7 @@ export function useBoard(userId: string, id: string) {
       } catch (error) {
         if (signal.aborted || !unavailable(error)) throw error
         client.removeQueries({ queryKey: membersKey(userId, id) })
+        tasks.forgetBoard(id)
         list.remove(id)
         return null
       }
@@ -70,20 +73,23 @@ export function useBoard(userId: string, id: string) {
 function useRemoveBoardCache(userId: string, id?: string) {
   const client = useQueryClient()
   const list = useBoardListCache(userId)
+  const tasks = useTaskData(userId)
   return () => {
     if (!id) return
     void client.cancelQueries({ queryKey: boardKey(userId, id) })
     client.setQueryData(boardKey(userId, id), null)
+    tasks.forgetBoard(id)
     list.remove(id)
   }
 }
 
-export function useMembers(userId: string, id: string) {
+export function useMembers(userId: string, id: string, enabled = true) {
   const authorized = useProtectedRequest()
   const client = useQueryClient()
   const remove = useRemoveBoardCache(userId, id)
   return useQuery({
     queryKey: membersKey(userId, id),
+    enabled,
     queryFn: async ({ signal }) => {
       try {
         return await authorized(() => listMembers(id, signal), signal)
@@ -102,6 +108,7 @@ export function useBoardOperation(userId: string, id?: string) {
   const { isCurrent } = useSession()
   const client = useQueryClient()
   const remove = useRemoveBoardCache(userId, id)
+  const tasks = useTaskData(userId)
   const refresh = async () => {
     if (!id || !isCurrent()) return
     await Promise.all([
@@ -123,7 +130,8 @@ export function useBoardOperation(userId: string, id?: string) {
       if (!(error instanceof ApiError)) return
       if (error.code === 'board_not_found') {
         removeBoard()
-      } else if ((unavailable(error) && error.code !== 'user_not_found') || error.code === 'column_position_out_of_range') {
+      } else if ((unavailable(error) && !['user_not_found', 'task_delete_forbidden'].includes(error.code)) ||
+        ['column_position_out_of_range', 'placement_position_out_of_range', 'task_context_changed'].includes(error.code)) {
         await refresh()
       }
     },
@@ -134,6 +142,7 @@ export function useBoardOperation(userId: string, id?: string) {
       return await mutation.mutateAsync(operation) as T
     },
     refresh,
+    refreshRelated: tasks.refresh,
     remove: removeBoard,
   }
 }

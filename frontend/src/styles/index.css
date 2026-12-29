@@ -16,6 +16,7 @@
   --color-danger: #a12f35;
   --color-danger-bg: #fceeef;
   --color-success: #267044;
+  --color-warning: #8a4f06;
 }
 
 @layer base {
@@ -46,7 +47,8 @@
   .auth-form { @apply grid gap-4; }
   .field { @apply grid gap-1.5; }
   .field label { @apply font-medium; }
-  .field input { @apply min-h-11 w-full rounded-md border border-input-line bg-white px-3 md:min-h-10; }
+  .field input, .field select, .field textarea { @apply min-h-11 min-w-0 w-full rounded-md border border-input-line bg-white px-3 md:min-h-10; }
+  .field textarea { @apply resize-y py-2; }
   .field input[aria-invalid="true"] { @apply border-danger; }
   .field-error { @apply text-[13px] leading-[18px] text-danger; }
   .password-input { @apply relative; }
@@ -99,8 +101,24 @@
   .column-header .icon-button { @apply md:size-8; }
   .column-count { @apply text-xs text-secondary-text; }
   .drag-handle { @apply touch-none cursor-grab active:cursor-grabbing; }
-  .column-cards { @apply grid min-h-0 gap-2 overflow-y-auto pt-2; }
-  .card-preview { @apply wrap-anywhere rounded-md border border-line bg-white px-3 py-2; }
+  .column-card-area { @apply min-h-16 flex-1 overflow-y-auto px-0.5 py-2; }
+  .column-cards { @apply grid gap-2; }
+  .column-task-add { @apply shrink-0 pt-1; }
+  .add-task-button { @apply w-full justify-start text-link hover:bg-selected; }
+  .task-card, .task-drag-preview { @apply wrap-anywhere rounded-md border border-line bg-white p-2; }
+  .task-card[data-dragging="true"] { @apply opacity-40; }
+  .task-card[data-drop-target="true"] { @apply border-focus; }
+  .task-card:has(details[open]) { @apply pb-24; }
+  .task-card-head { @apply flex min-w-0 items-start gap-1; }
+  .task-card-head .icon-button { @apply md:size-7; }
+  .task-title { @apply min-h-11 min-w-0 flex-1 rounded text-left font-medium leading-5 hover:text-link md:min-h-7; }
+  .task-drag-preview { @apply max-w-[264px] border-focus shadow-sm; }
+  .task-card-meta { @apply mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-secondary-text; }
+  .task-card-meta > span { @apply inline-flex min-w-0 items-center gap-1; }
+  .task-card-meta svg { @apply size-3.5 shrink-0; }
+  .task-assignee > span { @apply truncate; }
+  .priority-medium { @apply text-warning; }
+  .priority-high { @apply text-danger; }
   .column-add { @apply min-w-0; }
   .board-empty .column-add { @apply w-full max-w-[264px]; }
 
@@ -111,6 +129,11 @@
   .dialog-header { @apply flex items-center justify-between gap-2 border-b border-line px-4 py-2; }
   .dialog-header h2 { @apply text-lg leading-[26px] font-semibold; }
   .dialog-content { @apply wrap-anywhere p-4; }
+  .task-dialog { @apply m-0 h-dvh max-h-none w-full max-w-none rounded-none border-0 md:m-auto md:h-auto md:max-h-[calc(100%-2rem)] md:max-w-[680px] md:rounded-lg md:border; }
+  .task-dialog .dialog-header { @apply sticky top-0 z-10 bg-white; }
+  .task-fields { @apply grid content-start gap-3 sm:grid-cols-2; }
+  .task-editor-actions { @apply sticky bottom-0 -mx-4 -mb-4 flex flex-wrap justify-end gap-2 border-t border-line bg-white px-4 py-3; }
+  .task-delete { @apply mr-auto; }
   .form-stack { @apply grid gap-3; }
   .dialog-actions { @apply flex flex-wrap justify-end gap-2; }
   .board-types { @apply grid gap-2; }

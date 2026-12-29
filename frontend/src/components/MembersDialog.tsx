@@ -22,6 +22,7 @@ export function MembersDialog({ board, userId, onClose }: { board: BoardDetail; 
     setEmail('')
     setStatus(`${user.email} получил доступ к доске.`)
     await operation.refresh()
+    await operation.refreshRelated()
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -64,6 +65,7 @@ export function MembersDialog({ board, userId, onClose }: { board: BoardDetail; 
           onClose={() => setConfirmation(null)} onConfirm={async () => {
             await operation.run(() => removeMember(board.id, member.id))
             await operation.refresh()
+            await operation.refreshRelated()
             setStatus(`Участник ${member.email} исключён.`)
             setConfirmation(null)
           }} />

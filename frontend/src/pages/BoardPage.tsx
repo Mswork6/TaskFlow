@@ -1,14 +1,17 @@
 import { Users } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import * as api from '../api/boards'
+import * as tasks from '../api/tasks'
 import { ActionMenu } from '../components/ActionMenu'
 import type { WorkspaceContext } from '../components/AppShell'
 import { BoardColumns } from '../components/BoardColumns'
+import { BoardTaskDetails, DeleteCardDialog, MoveCardDialog } from '../components/BoardTaskDialogs'
 import { ConfirmDialog, Dialog, DialogNotice, NameForm } from '../components/Dialogs'
 import { MembersDialog } from '../components/MembersDialog'
 import { useBoard, useBoardListCache, useBoardOperation } from '../hooks/boards'
-import type { BoardColumn, BoardDetail } from '../types/api'
+import { useTaskData } from '../hooks/taskData'
+import type { BoardCard, BoardColumn, BoardDetail } from '../types/api'
 import { WorkspacePage } from './WorkspacePages'
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
@@ -16,6 +19,7 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 type Selection =
   | { kind: 'members' | 'rename-board' | 'delete-board' | 'leave' }
   | { kind: 'rename-column' | 'delete-column'; column: BoardColumn }
+  | { kind: 'task' | 'move-card' | 'delete-card'; placementId: string }
 
 export function BoardPage() {
   const { id } = useParams()
@@ -47,20 +51,26 @@ function BoardRoute({ id, userId }: { id: string; userId: string }) {
 
 function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; userId: string; refreshNotice: ReactNode }) {
   const [selection, setSelection] = useState<Selection | null>(null)
-  const [moving, setMoving] = useState(false)
+  const [moving, setMoving] = useState<'column' | 'card' | null>(null)
   const [moveError, setMoveError] = useState('')
   const operation = useBoardOperation(userId, board.id)
+  const taskData = useTaskData(userId)
   const list = useBoardListCache(userId)
   const navigate = useNavigate()
-  const close = () => setSelection(null)
+  const close = useCallback(() => setSelection(null), [])
   const owner = board.role === 'owner'
   const membersLabel = board.type === 'shared' ? 'Участники' : 'Пригласить участника'
-  const busy = operation.pending || moving
+  const busy = operation.pending || moving !== null
   const columns = [...board.columns].sort((first, second) => first.position - second.position)
+  const placementId = selection && 'placementId' in selection ? selection.placementId : null
+  const card = placementId ? columns.flatMap((column) => column.cards).find(({ id }) => id === placementId) : undefined
+  useEffect(() => {
+    if (placementId && !card) close()
+  }, [placementId, card, close])
 
   async function move(column: BoardColumn, position: number) {
     if (busy || column.position === position) return
-    setMoving(true)
+    setMoving('column')
     setMoveError('')
     try {
       await operation.run(() => api.updateColumn(column.id, { position }))
@@ -68,7 +78,22 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
     } catch (error) {
       setMoveError(api.boardError(error, 'переместить колонку'))
     } finally {
-      setMoving(false)
+      setMoving(null)
+    }
+  }
+
+  async function moveCard(placement: BoardCard, columnId: string, position: number) {
+    setMoving('card')
+    setMoveError('')
+    try {
+      const moved = await operation.run(() => tasks.movePlacement(placement.id, columnId, position))
+      taskData.applyPlacement(moved)
+      await operation.refreshRelated(board.id)
+    } catch (error) {
+      await operation.refreshRelated(board.id)
+      throw error
+    } finally {
+      setMoving(null)
     }
   }
 
@@ -88,15 +113,41 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
     <WorkspacePage title={board.name} actions={controls} board>
       {!selection && refreshNotice && <div className="board-feedback">{refreshNotice}</div>}
       {moveError && <p className="error-notice board-feedback" role="alert">{moveError}</p>}
-      {moving && <p className="board-feedback text-secondary-text" role="status">Сохраняем порядок колонок…</p>}
+      {moving && <p className="board-feedback text-secondary-text" role="status">
+        {moving === 'column' ? 'Сохраняем порядок колонок…' : 'Сохраняем положение карточки…'}
+      </p>}
       <BoardColumns columns={columns} busy={busy} actions={{
         move: (column, position) => { void move(column, position) },
         rename: (column) => setSelection({ kind: 'rename-column', column }),
         remove: (column) => setSelection({ kind: 'delete-column', column }),
+      }} shared={board.type === 'shared'} cardActions={{
+        create: async (columnId, title) => {
+          await operation.run(() => tasks.createTask(title, board.id, columnId))
+          await operation.refreshRelated(board.id)
+        },
+        open: (placement) => setSelection({ kind: 'task', placementId: placement.id }),
+        move: (placement) => setSelection({ kind: 'move-card', placementId: placement.id }),
+        remove: (placement) => setSelection({ kind: 'delete-card', placementId: placement.id }),
+        drop: (placement, columnId, position) => {
+          void moveCard(placement, columnId, position).catch((error) => setMoveError(tasks.taskError(error, 'переместить карточку')))
+        },
       }} create={async (name) => {
         await operation.run(() => api.createColumn(board.id, name))
         await operation.refresh()
       }} />
+      {card && selection?.kind === 'task' &&
+        <BoardTaskDetails key={card.id} board={board} card={card} userId={userId} onClose={close} />}
+      {card && selection?.kind === 'move-card' && (
+        <MoveCardDialog card={card} columns={columns} onClose={close}
+          onMove={(columnId, position) => moveCard(card, columnId, position)} />
+      )}
+      {card && selection?.kind === 'delete-card' && (
+        <DeleteCardDialog card={card} busy={busy} onClose={close} onDelete={async () => {
+          await operation.run(() => tasks.deletePlacement(card.id))
+          close()
+          await operation.refreshRelated()
+        }} />
+      )}
       {selection?.kind === 'members' && <MembersDialog board={board} userId={userId} onClose={close} />}
       {selection?.kind === 'rename-board' && owner && (
         <Dialog title="Переименовать доску" onClose={close} busy={busy}>
@@ -116,6 +167,7 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
             await operation.run(() => api.deleteBoard(board.id))
             navigate('/inbox', { replace: true })
             operation.remove()
+            await operation.refreshRelated()
           }} />
       )}
       {selection?.kind === 'leave' && !owner && (
@@ -125,6 +177,7 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
             await operation.run(() => api.removeMember(board.id, userId))
             navigate('/inbox', { replace: true })
             operation.remove()
+            await operation.refreshRelated()
           }} />
       )}
       {selection?.kind === 'rename-column' && (
@@ -142,7 +195,7 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
           description={<p>Колонка «{selection.column.name}» и карточки в ней будут удалены с этой доски. Задачи без оставшихся размещений будут удалены полностью.</p>}
           onConfirm={async () => {
             await operation.run(() => api.deleteColumn(selection.column.id))
-            await operation.refresh()
+            await operation.refreshRelated()
             close()
           }} />
       )}

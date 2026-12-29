@@ -4,8 +4,8 @@ import { boardError } from '../api/boards'
 
 export const DialogNotice = createContext<ReactNode>(null)
 
-export function Dialog({ title, onClose, children, busy = false }: {
-  title: string; onClose: () => void; children: ReactNode; busy?: boolean
+export function Dialog({ title, onClose, children, busy = false, wide = false }: {
+  title: string; onClose: () => void; children: ReactNode; busy?: boolean; wide?: boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -16,7 +16,7 @@ export function Dialog({ title, onClose, children, busy = false }: {
     return () => { element?.close() }
   }, [])
   return (
-    <dialog ref={dialog} className="dialog surface" aria-labelledby={titleId}
+    <dialog ref={dialog} className={wide ? 'dialog surface task-dialog' : 'dialog surface'} aria-labelledby={titleId}
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose() }}>
       <header className="dialog-header">
         <h2 id={titleId}>{title}</h2>
@@ -35,13 +35,15 @@ interface NameFormProps {
   onClose: () => void
   children?: ReactNode
   describeError?: (failure: unknown) => string
+  resetOnSave?: boolean
 }
 
-export function NameForm({ initial = '', action, submitLabel, onSave, onClose, children, describeError }: NameFormProps) {
+export function NameForm({ initial = '', action, submitLabel, onSave, onClose, children, describeError, resetOnSave }: NameFormProps) {
   const [name, setName] = useState(initial)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const inputId = useId()
+  const input = useRef<HTMLInputElement>(null)
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (pending) return
@@ -53,6 +55,10 @@ export function NameForm({ initial = '', action, submitLabel, onSave, onClose, c
     setError('')
     try {
       await onSave(name.trim())
+      if (resetOnSave) {
+        setName('')
+        requestAnimationFrame(() => input.current?.focus())
+      }
     } catch (failure) {
       setError(describeError ? describeError(failure) : boardError(failure, action))
     } finally {
@@ -63,7 +69,7 @@ export function NameForm({ initial = '', action, submitLabel, onSave, onClose, c
     <form className="form-stack" onSubmit={submit} noValidate>
       <div className="field">
         <label htmlFor={inputId}>Название</label>
-        <input id={inputId} required autoFocus value={name} disabled={pending}
+        <input id={inputId} ref={input} required autoFocus value={name} disabled={pending}
           aria-describedby={error ? `${inputId}-error` : undefined}
           onChange={(event) => { setName(event.target.value); setError('') }} />
       </div>
@@ -77,9 +83,9 @@ export function NameForm({ initial = '', action, submitLabel, onSave, onClose, c
   )
 }
 
-export function Confirmation({ description, label, action, onConfirm, onClose, danger = true }: {
+export function Confirmation({ description, label, action, onConfirm, onClose, danger = true, describeError }: {
   description: ReactNode; label: string; action: string; onConfirm: () => Promise<void>
-  onClose: () => void; danger?: boolean
+  onClose: () => void; danger?: boolean; describeError?: (failure: unknown) => string
 }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -90,7 +96,7 @@ export function Confirmation({ description, label, action, onConfirm, onClose, d
     try {
       await onConfirm()
     } catch (failure) {
-      setError(boardError(failure, action))
+      setError(describeError ? describeError(failure) : boardError(failure, action))
     } finally {
       setPending(false)
     }

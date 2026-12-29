@@ -8,7 +8,9 @@ interface Action {
   danger?: boolean
 }
 
-export function ActionMenu({ label, actions, disabled }: { label: string; actions: Action[]; disabled?: boolean }) {
+export function ActionMenu({ label, actions, disabled, inScroll }: {
+  label: string; actions: Action[]; disabled?: boolean; inScroll?: boolean
+}) {
   const details = useRef<HTMLDetailsElement>(null)
   const summary = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -25,7 +27,11 @@ export function ActionMenu({ label, actions, disabled }: { label: string; action
     summary.current?.focus()
   }
   return (
-    <details ref={details} className="action-menu" onKeyDown={(event) => {
+    <details ref={details} className="action-menu" onToggle={(event) => {
+      if (inScroll && event.currentTarget.open) {
+        event.currentTarget.querySelector('.action-menu-items')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      }
+    }} onKeyDown={(event) => {
       if (event.key === 'Escape' && details.current?.open) {
         event.stopPropagation()
         close()

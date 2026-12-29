@@ -79,6 +79,8 @@ def keyboard_move(page, name, direction, target):
     expect(grip).to_have_attribute("aria-disabled", "false")
     grip.press("Space")
     expect(grip).to_have_attribute("aria-pressed", "true")
+    # The keyboard sensor attaches its document listener after drag activation.
+    page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     grip.press(direction)
     expect(page.get_by_role("region", name=target, exact=True)).to_have_attribute("data-drop-target", "true")
     grip.press("Space")

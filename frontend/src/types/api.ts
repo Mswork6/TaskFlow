@@ -25,8 +25,43 @@ export interface Column {
 }
 
 export interface BoardColumn extends Column {
-  cards: { id: string; task: { title: string } }[]
+  cards: BoardCard[]
 }
+
+export type Priority = 'low' | 'medium' | 'high'
+
+export interface Task {
+  id: string
+  title: string
+  description: string | null
+  priority: Priority | null
+  due_date: string | null
+  assignee_id: string | null
+  assignee: User | null
+  created_by: string | null
+  is_inbox: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface Placement {
+  id: string
+  task_id: string
+  board_id: string
+  column_id: string
+  position: number
+}
+
+export interface BoardCard extends Placement {
+  task: Task
+}
+
+export interface TaskDetail extends Task {
+  placements: Placement[]
+}
+
+export type TaskChanges = Partial<Pick<Task, 'title' | 'description' | 'priority' | 'due_date'>> &
+  ({ assignee_id: string | null; board_id: string } | { assignee_id?: never; board_id?: never })
 
 export interface BoardDetail extends BoardSummary {
   columns: BoardColumn[]
