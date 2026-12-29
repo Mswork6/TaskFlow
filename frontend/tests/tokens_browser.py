@@ -1,7 +1,7 @@
 """Check personal API token management in settings through Caddy in Chrome."""
 
 import argparse
-from uuid import uuid4
+import json
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -22,6 +22,52 @@ def bearer_status(context, origin, method, path, token, data=None):
     return response.status
 
 
+def check_uncertain(context, page, origin):
+    path = "**/api/v1/account/api-token"
+
+    for action in ("issue", "rotate"):
+        before = web_api(context, origin, "GET", "/account/api-token")
+        assert before["active"] == (action == "rotate")
+        writes = []
+
+        def lose_result(route):
+            if route.request.method == "GET":
+                route.fulfill(status=503, json={"code": "unavailable"})
+            elif route.request.method == "POST":
+                response = route.fetch()
+                assert response.ok
+                writes.append(1)
+                route.abort("connectionreset")
+            else:
+                route.continue_()
+
+        page.route(path, lose_result)
+        if action == "issue":
+            page.get_by_role("button", name="Выпустить токен").click()
+            expect(page.get_by_role("button", name="Выпустить токен")).to_be_disabled()
+        else:
+            page.route(path + "/rotate", lose_result)
+            page.get_by_role("button", name="Перевыпустить", exact=True).click()
+            dialog = page.get_by_role("dialog", name="Перевыпустить токен?")
+            dialog.get_by_role("button", name="Перевыпустить", exact=True).click()
+            expect(dialog).not_to_be_visible()
+            expect(page.get_by_role("button", name="Перевыпустить", exact=True)).to_be_disabled()
+            expect(page.get_by_role("button", name="Отозвать", exact=True)).to_be_disabled()
+            page.unroute(path + "/rotate", lose_result)
+        retry = page.get_by_role("button", name="Повторить загрузку")
+        expect(retry).to_be_enabled()
+        retry.click()
+        expect(retry).to_be_enabled()
+        assert len(writes) == 1
+        expect(page.locator(".token-value")).to_have_count(0)
+        page.unroute(path, lose_result)
+        retry.click()
+        expect(page.get_by_role("button", name="Перевыпустить", exact=True)).to_be_enabled()
+        assert web_api(context, origin, "GET", "/account/api-token")["active"]
+    web_api(context, origin, "DELETE", "/account/api-token", status=204)
+    page.reload()
+
+
 def run(browser, origin):
     context = browser.new_context(viewport={"width": 1440, "height": 900},
                                   permissions=["clipboard-read", "clipboard-write"])
@@ -35,9 +81,16 @@ def run(browser, origin):
     expect(page.get_by_role("heading", name="Подключение ИИ-агентов")).to_be_visible()
     # 9. Agent guide reflects the actual origin and MCP path.
     expect(page.get_by_text(f"{origin}/mcp").first).to_be_visible()
-    expect(page.get_by_text("codex mcp add", exact=False).first).to_be_visible()
-    expect(page.get_by_text("claude mcp add-json", exact=False).first).to_be_visible()
+    expect(page.get_by_text(f"codex mcp add taskflow --url {origin}/mcp --bearer-token-env-var TASKFLOW_MCP_TOKEN", exact=True)).to_be_visible()
+    claude = page.locator(".code-line code").filter(has_text="claude mcp add-json").inner_text()
+    config, pipe, command = claude.partition(" | ")
+    assert pipe and command == "claude mcp add-json --scope local taskflow -"
+    assert config.startswith("'") and config.endswith("'")
+    assert json.loads(config[1:-1]) == {
+        "type": "http", "url": f"{origin}/mcp", "headers": {"Authorization": "Bearer ${TASKFLOW_MCP_TOKEN}"},
+    }
     expect(page.get_by_text("TASKFLOW_MCP_TOKEN").first).to_be_visible()
+    check_uncertain(context, page, origin)
 
     # 7. A network failure shows the error once and never resends the POST.
     posts = []

@@ -1,9 +1,9 @@
 import { Check, Copy, LogOut } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useOutletContext } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '../api/client'
-import { getTokenState, issueToken, revokeToken, rotateToken, type IssuedToken, type TokenState } from '../api/account'
+import { getTokenState, issueToken, revokeToken, rotateToken, type IssuedToken } from '../api/account'
 import type { WorkspaceContext } from '../components/AppShell'
 import { ConfirmDialog, Dialog } from '../components/Dialogs'
 import { TransitionNotice } from '../components/TransitionNotice'
@@ -44,28 +44,34 @@ export function CopyButton({ value, label, onResult }: { value: string; label?: 
 
 function TokenCard({ userId }: { userId: string }) {
   const request = useProtectedRequest()
+  const client = useQueryClient()
+  const key = tokenKey(userId)
   const state = useQuery({
-    queryKey: tokenKey(userId),
+    queryKey: key,
     queryFn: ({ signal }) => request(() => getTokenState(signal), signal),
   })
   const [issued, setIssued] = useState<{ token: string; created: string; rotated: boolean } | null>(null)
   const [confirm, setConfirm] = useState<'rotate' | 'revoke' | null>(null)
   const [pending, setPending] = useState(false)
+  const [lastUnconfirmedRead, setLastUnconfirmedRead] = useState(-1)
   const [error, setError] = useState('')
+  const readCount = client.getQueryState(key)?.dataUpdateCount ?? 0
+  const canMutate = state.isSuccess && !state.isFetching && readCount > lastUnconfirmedRead && !pending
 
   async function run(action: () => Promise<IssuedToken | void>, rotated = false) {
-    if (pending) return
+    if (!canMutate) return
     setPending(true)
     setError('')
     try {
       const result = await request(action)
       if (result && 'token' in result) setIssued({ token: result.token, created: result.created_at, rotated })
-      void state.refetch()
     } catch (failure) {
       setError(tokenError(failure))
-      void state.refetch()
     } finally {
+      // A previously cached GET cannot confirm the outcome of this mutation.
+      setLastUnconfirmedRead(client.getQueryState(key)?.dataUpdateCount ?? 0)
       setPending(false)
+      void state.refetch()
     }
   }
 
@@ -76,7 +82,7 @@ function TokenCard({ userId }: { userId: string }) {
       {state.isPending && <p role="status">Загружаем состояние токена…</p>}
       {state.isError && <div role="alert" className="error-notice">
         <p>{tokenError(state.error)}</p>
-        <button type="button" className="text-button" onClick={() => { void state.refetch() }}>Повторить загрузку</button>
+        <button type="button" className="text-button" disabled={state.isFetching} onClick={() => { void state.refetch() }}>Повторить загрузку</button>
       </div>}
       {state.data && <p>
         {active
@@ -89,12 +95,12 @@ function TokenCard({ userId }: { userId: string }) {
       </p>
       <TransitionNotice className="inline-notice" error message={error} />
       <div className="dialog-actions justify-start">
-        {!active && <button className="button button-primary" disabled={pending || state.isPending}
+        {!active && <button className="button button-primary" disabled={!canMutate}
           onClick={() => { void run(issueToken) }}>Выпустить токен</button>}
         {active && <>
-          <button className="button button-secondary" disabled={pending}
+          <button className="button button-secondary" disabled={!canMutate}
             onClick={() => setConfirm('rotate')}>Перевыпустить</button>
-          <button className="button button-danger" disabled={pending}
+          <button className="button button-danger" disabled={!canMutate}
             onClick={() => setConfirm('revoke')}>Отозвать</button>
         </>}
       </div>
@@ -145,7 +151,7 @@ function Command({ children }: { children: string }) {
 function AgentsGuide() {
   const origin = window.location.origin
   const mcp = `${origin}/mcp`
-  const claudeAdd = `${JSON.stringify({ type: 'http', url: mcp, headers: { Authorization: 'Bearer ${TASKFLOW_MCP_TOKEN}' } })} | claude mcp add-json --scope local taskflow -`
+  const claudeConfig = JSON.stringify({ type: 'http', url: mcp, headers: { Authorization: 'Bearer ${TASKFLOW_MCP_TOKEN}' } })
   return (
     <section className="surface settings-card" aria-labelledby="agents-heading">
       <h2 id="agents-heading">Подключение ИИ-агентов</h2>
@@ -163,7 +169,7 @@ function AgentsGuide() {
       <Command>{`codex mcp add taskflow --url ${mcp} --bearer-token-env-var TASKFLOW_MCP_TOKEN`}</Command>
       <Command>codex mcp list</Command>
       <h3>Claude Code</h3>
-      <Command>{claudeAdd}</Command>
+      <Command>{`'${claudeConfig}' | claude mcp add-json --scope local taskflow -`}</Command>
       <Command>claude mcp list</Command>
       <p className="text-secondary-text">
         Статус «Connected» в списке подтверждает подключение. Агент видит только доступные вам доски,

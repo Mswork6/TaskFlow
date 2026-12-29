@@ -1,7 +1,7 @@
 import { useSortable } from '@dnd-kit/sortable'
 import type { DraggableAttributes } from '@dnd-kit/core'
 import { AlignLeft, CalendarDays, Ellipsis, GripVertical, Layers, UserRound } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { memo, type ReactNode } from 'react'
 import type { BoardCard, Task } from '../types/api'
 import { ActionMenu } from './ActionMenu'
 import { priorityLabels } from './TaskDetails'
@@ -14,12 +14,12 @@ export interface CardActions {
   remove: (card: BoardCard) => void
 }
 
+const dayMonth = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+const dayMonthYear = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+
 function shortDate(value: string) {
   const date = new Date(`${value}T00:00:00Z`)
-  return new Intl.DateTimeFormat('ru', {
-    day: 'numeric', month: 'short', timeZone: 'UTC',
-    year: date.getUTCFullYear() === new Date().getFullYear() ? undefined : 'numeric',
-  }).format(date)
+  return (date.getUTCFullYear() === new Date().getFullYear() ? dayMonth : dayMonthYear).format(date)
 }
 
 function CardContents({ task, shared, controls, placements, onPlacements }: {
@@ -61,24 +61,34 @@ export function TaskDragPreview({ card, shared, placements }: { card: BoardCard;
   return <div className="task-card task-drag-preview" aria-hidden><CardContents task={card.task} shared={shared} placements={placements} /></div>
 }
 
+type SortableHandle = Pick<ReturnType<typeof useSortable>, 'attributes' | 'listeners' | 'setActivatorNodeRef'>
+
+const BoardCardContents = memo(function BoardCardContents({ card, shared, disabled, actions, placements,
+  attributes, listeners, setActivatorNodeRef }: SortableHandle & {
+  card: BoardCard; shared: boolean; disabled: boolean; actions: CardActions; placements: number
+}) {
+  const { task } = card
+  return <CardContents task={task} shared={shared} placements={placements} onPlacements={() => actions.open(card, true)} controls={{
+    grip: <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners}
+      className="icon-button drag-handle" aria-disabled={disabled}
+      aria-label={`Перетащить карточку «${task.title}»`} title="Перетащить карточку"><GripVertical /></button>,
+    title: <button type="button" className="task-title" onClick={() => actions.open(card)}>{task.title}</button>,
+    menu: <ActionMenu label={`Действия карточки «${task.title}»`} disabled={disabled} actions={[
+      { label: 'Переместить карточку', run: () => actions.move(card) },
+      { label: 'Удалить карточку с доски', run: () => actions.remove(card), danger: true },
+    ]} />,
+  }} />
+})
+
 export function TaskCard({ card, shared, disabled, actions, shift, placements }: {
   card: BoardCard; shared: boolean; disabled: boolean; actions: CardActions; shift: number; placements: number
 }) {
-  const { task } = card
   const sortable = useSortable({ id: card.id, data: { kind: 'card', columnId: card.column_id }, disabled, transition: null })
   return (
     <li ref={sortable.setNodeRef} className="task-card" data-placement-id={card.id} data-dragging={sortable.isDragging}
       style={shift ? { transform: `translateY(${shift}px)` } : undefined}>
-      <CardContents task={task} shared={shared} placements={placements} onPlacements={() => actions.open(card, true)} controls={{
-        grip: <button type="button" ref={sortable.setActivatorNodeRef} {...sortable.attributes} {...sortable.listeners}
-          className="icon-button drag-handle" aria-disabled={disabled}
-          aria-label={`Перетащить карточку «${task.title}»`} title="Перетащить карточку"><GripVertical /></button>,
-        title: <button type="button" className="task-title" onClick={() => actions.open(card)}>{task.title}</button>,
-        menu: <ActionMenu label={`Действия карточки «${task.title}»`} disabled={disabled} actions={[
-          { label: 'Переместить карточку', run: () => actions.move(card) },
-          { label: 'Удалить карточку с доски', run: () => actions.remove(card), danger: true },
-        ]} />,
-      }} />
+      <BoardCardContents card={card} shared={shared} disabled={disabled} actions={actions} placements={placements}
+        attributes={sortable.attributes} listeners={sortable.listeners} setActivatorNodeRef={sortable.setActivatorNodeRef} />
     </li>
   )
 }

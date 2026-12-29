@@ -290,21 +290,27 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
       setPendingColumn(undefined)
     })
   }
-  function rememberPositions(except?: string, kind: FlipKind = 'card') {
-    if (reducedMotion()) return
+  function rememberPositions(except?: string, kind: FlipKind = 'card', columns?: string[]) {
+    const root = board.current
+    if (!root || reducedMotion()) return
     const positions = new Map<string, DOMRect>()
     firstRects.current = { kind, positions }
-    board.current?.querySelectorAll<HTMLElement>(itemSelector[kind]).forEach((element) => {
-      const id = element.getAttribute(itemAttribute[kind])
-      if (id && id !== except) positions.set(id, element.getBoundingClientRect())
-    })
+    const regions = columns ? [...new Set(columns)].map((id) => root.querySelector(`[data-column-id="${id}"]`)) : [root]
+    for (const region of regions) {
+      region?.querySelectorAll<HTMLElement>(itemSelector[kind]).forEach((element) => {
+        const id = element.getAttribute(itemAttribute[kind])
+        if (id && id !== except) positions.set(id, element.getBoundingClientRect())
+      })
+    }
   }
   useLayoutEffect(() => {
     const previous = firstRects.current
     firstRects.current = undefined
-    const now = measureIdle()
     const last = idleSnapshot.current
-    idleSnapshot.current = settleBlocked ? undefined : now
+    // Active drags already record their own FLIP positions on drop. Measuring
+    // all cards during pointer moves forces layout on a populated board.
+    const animateIdle = !settleBlocked && !reducedMotion()
+    idleSnapshot.current = animateIdle ? measureIdle() : undefined
     const animations: Animation[] = []
     let movedColumns = false
     const shift = (element: HTMLElement, old: DOMRect) => {
@@ -326,7 +332,7 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
         if (old) shift(element, old)
       })
       movedColumns = previous.kind === 'column' && animations.length > 0
-    } else if (!settleBlocked && !reducedMotion() && last) {
+    } else if (animateIdle && last) {
       // Idle data change (column or card added or removed): reconcile smoothly.
       board.current?.querySelectorAll<HTMLElement>(itemSelector.column).forEach((element) => {
         const id = element.getAttribute(itemAttribute.column) ?? ''
@@ -393,7 +399,7 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
       void landColumn(event)
       return
     }
-    rememberPositions(drag?.card.id)
+    if (drag) rememberPositions(drag.card.id, 'card', [drag.card.column_id, drag.slot.columnId])
     const rect = event?.active.rect.current.translated
     if (drag && rect && !reducedMotion()) {
       setLanding(drag.card.column_id === '' ? { kind: 'inbox', card: drag.card, rect } : { kind: 'card', card: drag.card, rect })
@@ -429,7 +435,8 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
       cancelDrag(event)
       return
     }
-    rememberPositions(card.id)
+    const affected = [card.column_id, slot.columnId]
+    rememberPositions(card.id, 'card', affected)
     const rect = event.active.rect.current.translated
     const arrived = rect && !reducedMotion()
       ? new Promise<void>((finish) => setLanding({ kind: 'card', card, rect, finish }))
@@ -439,7 +446,7 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
     setDrag(undefined)
     // Keep the visual order until both the landing animation and the authoritative response are settled.
     void Promise.allSettled([arrived, cardActions.drop(card, slot.columnId, slot.position)]).then(() => {
-      rememberPositions()
+      rememberPositions(undefined, 'card', affected)
       setPendingDrop(undefined)
     })
   }
@@ -452,7 +459,8 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
       cancelDrag(event)
       return
     }
-    rememberPositions()
+    const affected = [slot.columnId]
+    rememberPositions(undefined, 'card', affected)
     const rect = event.active.rect.current.translated
     const arrived = rect && !reducedMotion()
       ? new Promise<void>((finish) => setLanding({ kind: 'card', card, rect, finish }))
@@ -464,10 +472,10 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
     // flies back to the row it started from.
     void Promise.allSettled([arrived, inbox.drop(task, slot.columnId, slot.position)]).then(([dropped]) => {
       if (dropped.status === 'rejected') {
-        rememberPositions()
+        rememberPositions(undefined, 'card', affected)
         if (rect && !reducedMotion()) setLanding({ kind: 'inbox', card, rect })
       } else {
-        rememberPositions()
+        rememberPositions(undefined, 'card', affected)
       }
       setPendingDrop(undefined)
     })
