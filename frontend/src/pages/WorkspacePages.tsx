@@ -5,6 +5,7 @@ import { errorMessage } from '../api/client'
 import type { WorkspaceContext } from '../components/AppShell'
 import { useRealtimeStatus } from '../hooks/realtime'
 import { useSession } from '../hooks/session'
+import { TransitionNotice } from '../components/TransitionNotice'
 
 export function WorkspacePage({ title, children, actions, board = false }: {
   title: string; children?: ReactNode; actions?: ReactNode; board?: boolean
@@ -16,7 +17,10 @@ export function WorkspacePage({ title, children, actions, board = false }: {
       <header className="workspace-header">
         {menu}
         <h1 title={title}>{title}</h1>
-        {realtime !== 'connected' && <p className="ws-status" role="status">Связь с обновлениями потеряна</p>}
+        <TransitionNotice className="ws-status" message={
+          realtime === 'connecting' ? 'Подключение к обновлениям…'
+            : realtime === 'reconnecting' ? 'Связь с обновлениями потеряна' : ''
+        } />
         {actions && <div className="workspace-actions">{actions}</div>}
       </header>
       <div className={board ? 'board-content' : 'workspace-content'}>{children}</div>
