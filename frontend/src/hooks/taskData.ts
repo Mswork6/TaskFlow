@@ -38,6 +38,30 @@ export function useBoardPlacements(userId: string, boardId: string, enabled: boo
   })
 }
 
+// Drops every cached trace of a board the user can no longer access. Tasks
+// stay cached while at least one accessible placement remains (the server
+// returns only accessible placements, so the cache reflects actual rights).
+export function forgetBoardData(client: ReturnType<typeof useQueryClient>, userId: string, boardId: string) {
+  void client.cancelQueries({ queryKey: boardPlacementsKey(userId) })
+  client.setQueriesData<Record<string, string[]>>({ queryKey: boardPlacementsKey(userId) }, (data) => data &&
+    Object.fromEntries(Object.entries(data).map(([taskId, boards]) => [taskId, boards.filter((board) => board !== boardId)])))
+  void client.invalidateQueries({ queryKey: boardPlacementsKey(userId) })
+  // Tasks whose cached placements were all on the lost board are gone for this user.
+  client.removeQueries({
+    queryKey: tasksKey(userId),
+    predicate: (query) => {
+      const task = query.state.data as TaskDetail | null | undefined
+      if (!task) return false
+      return task.placements.length > 0 && task.placements.every((placement) => placement.board_id === boardId)
+    },
+  })
+  client.setQueriesData<TaskDetail | null>({ queryKey: tasksKey(userId) }, (task) =>
+    task?.placements.some(({ board_id }) => board_id === boardId)
+      ? { ...task, placements: task.placements.filter(({ board_id }) => board_id !== boardId) }
+      : task)
+  client.removeQueries({ queryKey: [...accountKey, userId, 'members', boardId] })
+}
+
 export function useTask(userId: string, id: string) {
   const authorized = useProtectedRequest()
   return useQuery({
@@ -66,14 +90,7 @@ export function useTaskData(userId: string) {
     },
     forgetBoard(id: string) {
       if (!isCurrent()) return
-      void client.cancelQueries({ queryKey: boardPlacementsKey(userId) })
-      client.setQueriesData<Record<string, string[]>>({ queryKey: boardPlacementsKey(userId) }, (data) => data &&
-        Object.fromEntries(Object.entries(data).map(([taskId, boards]) => [taskId, boards.filter((board) => board !== id)])))
-      void client.invalidateQueries({ queryKey: boardPlacementsKey(userId) })
-      client.removeQueries({
-        queryKey: tasksKey(userId),
-        predicate: (query) => (query.state.data as TaskDetail | null | undefined)?.placements.some(({ board_id }) => board_id === id) ?? false,
-      })
+      forgetBoardData(client, userId, id)
     },
     async refresh(boardId?: string) {
       if (!isCurrent()) return

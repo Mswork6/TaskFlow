@@ -16,7 +16,7 @@ export function WorkspacePage({ title, children, actions, board = false }: {
       <header className="workspace-header">
         {menu}
         <h1 title={title}>{title}</h1>
-        {realtime === 'reconnecting' && <p className="ws-status" role="status">Связь с обновлениями потеряна</p>}
+        {realtime !== 'connected' && <p className="ws-status" role="status">Связь с обновлениями потеряна</p>}
         {actions && <div className="workspace-actions">{actions}</div>}
       </header>
       <div className={board ? 'board-content' : 'workspace-content'}>{children}</div>

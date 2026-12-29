@@ -1,15 +1,16 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { accountKey } from './session'
-import { boardListKey, membersKey } from './boards'
-import { boardDetailsKey, boardPlacementsKey, inboxKey, tasksKey } from './taskData'
+import { boardListKey } from './boards'
+import { boardDetailsKey, boardPlacementsKey, forgetBoardData, inboxKey, tasksKey } from './taskData'
+import type { BoardSummary } from '../types/api'
 
 // The server only pushes neutral refresh signals (ARCHITECTURE.md §6); the REST
 // response stays the source of truth. Close bursts of events into one refresh.
 const coalesceDelay = 180
 
-export type RealtimeStatus = 'connected' | 'reconnecting'
-export const RealtimeContext = createContext<RealtimeStatus>('connected')
+export type RealtimeStatus = 'connecting' | 'connected' | 'reconnecting'
+export const RealtimeContext = createContext<RealtimeStatus>('connecting')
 
 export function useRealtimeStatus() {
   return useContext(RealtimeContext)
@@ -19,7 +20,7 @@ type ServerEvent = { type: 'board.changed'; board_id: string } | { type: 'boards
 
 export function useRealtime(userId: string) {
   const client = useQueryClient()
-  const [status, setStatus] = useState<RealtimeStatus>('connected')
+  const [status, setStatus] = useState<RealtimeStatus>('connecting')
   useEffect(() => {
     let socket: WebSocket | null = null
     let disposed = false
@@ -34,10 +35,19 @@ export function useRealtime(userId: string) {
       void client.invalidateQueries({ queryKey: tasksKey(userId) })
     }
 
-    function refreshBoardLists() {
-      void client.invalidateQueries({ queryKey: boardListKey(userId) })
+    async function refreshBoardLists() {
+      // A neutral boards.changed can mean lost access. Re-read the list and
+      // evict the cache of every board that disappeared from it.
+      const before = client.getQueryData<BoardSummary[]>(boardListKey(userId))
+      await client.refetchQueries({ queryKey: boardListKey(userId), type: 'active' })
+      const after = client.getQueryData<BoardSummary[]>(boardListKey(userId))
+      if (before && after) {
+        const visible = new Set(after.map(({ id }) => id))
+        for (const board of before) if (!visible.has(board.id)) forgetBoardData(client, userId, board.id)
+      }
       void client.invalidateQueries({ queryKey: boardDetailsKey(userId) })
       void client.invalidateQueries({ queryKey: [...accountKey, userId, 'members'] })
+      void client.invalidateQueries({ queryKey: inboxKey(userId) })
     }
 
     function refreshInbox() {

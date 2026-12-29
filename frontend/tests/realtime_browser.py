@@ -127,6 +127,41 @@ def run(browser, origin):
     rename.get_by_role("button", name="Сохранить").click()
     expect(owner.get_by_role("heading", name="Спринт финал", level=1)).to_be_visible()
 
+    # 10. Losing one of two boards keeps the task through the other placement.
+    keep, _ = board(owner_context, origin, "Общая база", "shared", ["Старт"])
+    drop, _ = board(owner_context, origin, "Временная", "shared", ["Черновик"])
+    for target in (keep, drop):
+        api(owner_context, origin, "POST", f"/boards/{target['id']}/members", {"email": member_credentials["email"]}, 201)
+    keep_column = api(owner_context, origin, "GET", f"/boards/{keep['id']}")["columns"][0]["id"]
+    api(owner_context, origin, "POST", "/tasks",
+        {"title": "Общая задача", "board_id": keep["id"], "column_id": keep_column}, 201)
+    shared_task = api(owner_context, origin, "GET", f"/tasks?board_id={keep['id']}")["items"][0]["id"]
+    drop_column = api(owner_context, origin, "GET", f"/boards/{drop['id']}")["columns"][0]["id"]
+    api(owner_context, origin, "POST", f"/tasks/{shared_task}/placements", {"board_id": drop["id"], "column_id": drop_column}, 201)
+
+    member.goto(f"{origin}/boards/{keep['id']}")
+    member_nav = member.get_by_role("navigation", name="Основная навигация")
+    expect(member_nav.get_by_role("link", name="Временная")).to_be_visible()
+    expect(member.get_by_role("button", name="Размещения задачи «Общая задача»: 2")).to_be_visible()
+
+    api(owner_context, origin, "DELETE", f"/boards/{drop['id']}/members/{member_id}", status=204)
+    expect(member_nav.get_by_role("link", name="Временная")).to_have_count(0)
+    expect(member.get_by_role("button", name="Размещения задачи «Общая задача»: 2")).to_have_count(0)
+    expect(column(member, "Старт").get_by_role("button", name="Общая задача", exact=True)).to_be_visible()
+    member.goto(f"{origin}/boards/{drop['id']}")
+    expect(member).to_have_url(f"{origin}/inbox")
+    expect(member.get_by_text("Доска больше недоступна.")).to_be_visible()
+
+    # 11. Exclusion from the last available board removes the task entirely.
+    member.goto(f"{origin}/boards/{keep['id']}")
+    expect(member.get_by_role("heading", name="Общая база", level=1)).to_be_visible()
+    api(owner_context, origin, "DELETE", f"/boards/{keep['id']}/members/{member_id}", status=204)
+    expect(member).to_have_url(f"{origin}/inbox")
+    expect(member.get_by_text("Доска больше недоступна.")).to_be_visible()
+    expect(member.get_by_role("button", name="Общая задача", exact=True)).to_have_count(0)
+    member.goto(f"{origin}/boards/{keep['id']}")
+    expect(member).to_have_url(f"{origin}/inbox")
+
     assert not errors, errors
     owner_context.close()
     member_context.close()
