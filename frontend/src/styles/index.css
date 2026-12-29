@@ -96,7 +96,8 @@
   .column-scroll { @apply flex min-h-0 min-w-0 flex-1 items-start gap-3 overflow-auto p-4 md:p-5; }
   .board-column, .column-add { @apply basis-[86%] shrink-0 md:basis-[264px]; }
   .board-column { @apply relative flex min-h-[240px] max-h-full flex-col rounded-lg border border-line bg-column p-2; }
-  .board-column[data-dragging="true"] { @apply z-20 border-focus shadow-sm; }
+  .board-column[data-dragging="true"] { @apply pointer-events-none opacity-0; }
+  .column-drag-preview > .board-column { @apply w-full border-focus shadow-md; }
   .board-column[data-drop-target="true"] { @apply border-focus bg-selected; }
   .column-header { @apply flex shrink-0 items-center gap-1; }
   .column-header h2 { @apply min-w-0 flex-1 truncate font-semibold; }

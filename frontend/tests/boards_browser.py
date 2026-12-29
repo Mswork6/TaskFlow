@@ -61,17 +61,55 @@ def column_order(page, names):
     expect(region.get_by_role("heading", level=2)).to_have_text(names)
 
 
-def drag_column(page, name, target):
+def grab_column(page, name):
     handle = page.get_by_role("button", name=f"Переместить колонку «{name}»")
-    destination = page.get_by_role("region", name=target, exact=True)
-    source_box, target_box = handle.bounding_box(), destination.bounding_box()
-    assert source_box and target_box
+    expect(handle).to_have_attribute("aria-disabled", "false")
+    source_box = handle.bounding_box()
+    assert source_box
     x = source_box["x"] + source_box["width"] / 2
     y = source_box["y"] + source_box["height"] / 2
     page.mouse.move(x, y)
     page.mouse.down()
+    page.mouse.move(x + 8, y)
+    return y
+
+
+def drag_column(page, name, target, *, card=None):
+    destination = page.get_by_role("region", name=target, exact=True)
+    target_box = destination.bounding_box()
+    assert target_box
+    y = grab_column(page, name)
+    preview = page.locator("[data-lifted-column]")
+    expect(preview.locator("h2")).to_have_text(name)
+    if card:
+        expect(preview.get_by_text(card, exact=True)).to_be_visible()
+    first = preview.bounding_box()
     page.mouse.move(target_box["x"] + target_box["width"] * 0.85, y, steps=20)
+    last = preview.bounding_box()
+    assert first and last and abs(last["x"] - first["x"]) > 30
+    if card:
+        page.evaluate("""name => {
+            const original = Array.from(document.querySelectorAll('[data-column-id]'))
+                .find(column => column.getAttribute('aria-label') === name);
+            window.columnHandoff = new Promise(resolve => {
+                let missing = 0;
+                let frames = 0;
+                function sample() {
+                    if (getComputedStyle(original).opacity !== '0') return resolve({missing, frames});
+                    const painted = Array.from(document.querySelectorAll('[data-lifted-column] .board-column'))
+                        .some(column => column.getBoundingClientRect().width > 0);
+                    if (!painted) missing++;
+                    frames++;
+                    requestAnimationFrame(sample);
+                }
+                requestAnimationFrame(sample);
+            });
+        }""", name)
     page.mouse.up()
+    if card:
+        page.wait_for_function("!document.querySelector('[data-lifted-column]')")
+        handoff = page.evaluate("window.columnHandoff")
+        assert handoff["frames"] > 0 and handoff["missing"] == 0, handoff
 
 
 def keyboard_move(page, name, direction, target):
@@ -84,6 +122,58 @@ def keyboard_move(page, name, direction, target):
     grip.press(direction)
     expect(page.get_by_role("region", name=target, exact=True)).to_have_attribute("data-drop-target", "true")
     grip.press("Space")
+
+
+def check_column_drag(page, context, origin, board_url):
+    board_api = f"{origin}/api/v1/boards/{board_url.rsplit('/', 1)[-1]}"
+    board = context.request.get(board_api).json()
+    plan = next(column for column in board["columns"] if column["name"] == "План")
+    for number in range(24):
+        result = context.request.post(f"{origin}/api/v1/tasks", headers=csrf(origin), data={
+            "title": f"Карточка {number + 1}", "board_id": board["id"], "column_id": plan["id"],
+        })
+        assert result.status == 201
+    page.reload()
+    column_order(page, ["План", "Проверка", "Готово"])
+    columns = page.get_by_role("region", name="Колонки доски")
+    column_api = f"{origin}/api/v1/columns/{plan['id']}"
+    held = []
+    page.route(column_api, lambda route: held.append(route))
+    drag_column(page, "План", "Готово", card="Карточка 1")
+    column_order(page, ["Проверка", "Готово", "План"])
+    expect(columns.locator('[data-dragging="true"]')).to_have_count(0)
+    expect(page.get_by_role("status").filter(has_text="Сохраняем порядок колонок")).to_be_visible()
+    assert len(held) == 1
+    assert held[0].request.post_data_json == {"position": 2}
+    held[0].fulfill(status=409, json={"code": "column_position_out_of_range"})
+    column_order(page, ["План", "Проверка", "Готово"])
+    expect(page.get_by_role("alert")).to_contain_text("Порядок колонок изменился")
+    assert len(held) == 1
+    page.unroute(column_api)
+
+    drag_column(page, "План", "Готово", card="Карточка 1")
+    column_order(page, ["Проверка", "Готово", "План"])
+    expect(page.get_by_role("button", name="Переместить колонку «План»")).to_have_attribute("aria-disabled", "false")
+    for name in ("Позже", "Следом", "Архив", "Идеи"):
+        create_column(page, name)
+    columns.evaluate("region => region.scrollLeft = 0")
+    right = columns.bounding_box()
+    assert right
+    y = grab_column(page, "Проверка")
+    page.mouse.move(right["x"] + right["width"] - 8, y, steps=20)
+    page.wait_for_function("document.querySelector('.column-scroll').scrollLeft > 100")
+    expect(page.locator("[data-lifted-column] h2")).to_have_text("Проверка")
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    expect(page.locator("[data-lifted-column]")).to_have_count(0)
+    column_order(page, ["Проверка", "Готово", "План", "Позже", "Следом", "Архив", "Идеи"])
+    page.reload()
+    column_order(page, ["Проверка", "Готово", "План", "Позже", "Следом", "Архив", "Идеи"])
+    for name in ("Позже", "Следом", "Архив", "Идеи"):
+        column = next(item for item in context.request.get(board_api).json()["columns"] if item["name"] == name)
+        assert context.request.delete(f"{origin}/api/v1/columns/{column['id']}?confirm=true", headers=csrf(origin)).ok
+    page.reload()
+    column_order(page, ["Проверка", "Готово", "План"])
 
 
 def add_member(page, email):
@@ -197,8 +287,7 @@ def scenario(browser, origin):
         create_column(owner, name)
     rename(owner, "Действия колонки «В работе»", "Переименовать", "Проверка")
     column_order(owner, ["План", "Проверка", "Готово"])
-    drag_column(owner, "План", "Готово")
-    column_order(owner, ["Проверка", "Готово", "План"])
+    check_column_drag(owner, owner_context, origin, board_url)
     owner.get_by_role("button", name="Действия колонки «План»", exact=True).click()
     owner.get_by_role("menuitem", name="Переместить влево").click()
     column_order(owner, ["Проверка", "План", "Готово"])

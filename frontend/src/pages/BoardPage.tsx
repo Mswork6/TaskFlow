@@ -74,10 +74,12 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
     setMoving('column')
     setMoveError('')
     try {
-      await operation.run(() => api.updateColumn(column.id, { position }))
+      const updated = await operation.run(() => api.updateColumn(column.id, { position }))
+      operation.applyColumn(updated)
       await operation.refresh()
     } catch (error) {
       setMoveError(api.boardError(error, 'переместить колонку'))
+      void operation.refresh()
     } finally {
       setMoving(null)
     }
@@ -117,7 +119,7 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
         message={moveError || (moving === 'column' ? 'Сохраняем порядок колонок…'
           : moving === 'card' ? 'Сохраняем положение карточки…' : '')} />
       <BoardColumns columns={columns} busy={busy} actions={{
-        move: (column, position) => { void move(column, position) },
+        move,
         rename: (column) => setSelection({ kind: 'rename-column', column }),
         remove: (column) => setSelection({ kind: 'delete-column', column }),
       }} shared={board.type === 'shared'} cardActions={{

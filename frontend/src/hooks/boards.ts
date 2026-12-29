@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getBoard, listBoards, listMembers } from '../api/boards'
 import { ApiError } from '../api/client'
-import type { BoardSummary } from '../types/api'
+import type { BoardDetail, BoardSummary, Column } from '../types/api'
+import { projectColumn } from '../types/columnOrder'
 import { useProtectedRequest } from './protectedRequest'
 import { accountKey, useSession } from './session'
 import { boardDetailsKey, useTaskData } from './taskData'
@@ -138,6 +139,15 @@ export function useBoardOperation(userId: string, id?: string) {
   })
   return {
     pending: mutation.isPending,
+    applyColumn(column: Column) {
+      if (!id || column.board_id !== id || !isCurrent()) return
+      const key = boardKey(userId, id)
+      void client.cancelQueries({ queryKey: key })
+      client.setQueryData<BoardDetail | null>(key, (board) => board && {
+        ...board,
+        columns: projectColumn(board.columns, column.id, column.position),
+      })
+    },
     async run<T>(operation: () => Promise<T>): Promise<T> {
       return await mutation.mutateAsync(operation) as T
     },
