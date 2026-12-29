@@ -102,6 +102,15 @@
   .account-card { @apply grid max-w-md gap-4 p-4; }
   .account-card dt { @apply text-xs leading-4 text-secondary-text; }
   .account-card dd { @apply mt-1 font-medium break-all; }
+  .settings-content { @apply mx-auto grid w-full max-w-[720px] content-start gap-3 p-4 md:p-5; }
+  .settings-card { @apply grid gap-3 p-4; }
+  .settings-card h2 { @apply text-lg font-semibold; }
+  .settings-card h3 { @apply text-sm font-semibold; }
+  .settings-card .dialog-actions { @apply flex-wrap; }
+  .token-value { @apply block wrap-anywhere rounded-md bg-workspace p-3 font-mono text-[13px] leading-5; user-select: all; }
+  .code-line { @apply flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md bg-workspace px-3 py-2; }
+  .code-line code { @apply wrap-anywhere min-w-0 font-mono text-[13px] leading-5; }
+  .code-line .button { @apply min-h-9 shrink-0 px-2 md:min-h-8; }
   .placeholder { @apply my-3 text-secondary-text; }
   .workspace-actions { @apply ml-auto flex shrink-0 items-center gap-1 sm:gap-2; }
   .ws-status { @apply shrink-0 rounded-md bg-danger-bg py-1 text-xs text-danger; max-width: 0; padding-inline: 0;
