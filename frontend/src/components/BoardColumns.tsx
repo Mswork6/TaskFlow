@@ -208,7 +208,7 @@ function SortableColumn({ column, index, total, disabled, actions, shared, cardA
         if (event.key === 'Escape' && addingTask) closeTaskForm()
       }}>
         <div ref={taskForm} className="inline-reveal" data-expanded={addingTask} inert={!addingTask}>
-          <div>{(addingTask || keepForm) && <NameForm key={formVersion} sequential action="создать задачу" submitLabel="Добавить"
+          <div>{(addingTask || keepForm) && <NameForm key={formVersion} sequential compact action="создать задачу" submitLabel="Добавить"
             onClose={closeTaskForm} describeError={(error) => taskError(error, 'создать задачу')}
             onSave={async (title) => { await cardActions.create(column.id, title) }} />}</div>
         </div>
@@ -462,7 +462,7 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
     <div className="column-add" data-add-form>
       {adding ? (
         <div className="surface p-3" onKeyDown={(event) => { if (event.key === 'Escape' && !busy) setAdding(false) }}>
-          <NameForm sequential action="создать колонку" submitLabel="Добавить" onClose={() => setAdding(false)}
+          <NameForm sequential compact action="создать колонку" submitLabel="Добавить" onClose={() => setAdding(false)}
             onSave={async (name) => {
               await create(name)
               // Follow the form as it shifts right past the new column.

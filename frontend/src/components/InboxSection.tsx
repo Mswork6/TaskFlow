@@ -1,4 +1,5 @@
 import { useDraggable } from '@dnd-kit/core'
+import { X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useState, type ComponentType, type FormEvent, type ReactNode } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { ApiError } from '../api/client'
@@ -135,11 +136,19 @@ export function InboxSection({ className = 'inbox-content' }: { className?: stri
   }
 
   return <section className={className} aria-label="Личные входящие">
-    <form className="inbox-form field" onSubmit={create}>
+    <form className="inbox-form" onSubmit={create}>
       <label className="sr-only" htmlFor={fieldId}>Название новой задачи</label>
-      <input id={fieldId} placeholder="Название задачи" value={title} disabled={creating} required
+      <input id={fieldId} className="inbox-add-input" placeholder="Добавить карточку" value={title} disabled={creating} required
         onChange={(event) => { setTitle(event.target.value); setError('') }} />
-      <button className="button button-primary" disabled={creating || !title.trim()}>{creating ? 'Добавляем…' : 'Добавить задачу'}</button>
+      <div className="inline-reveal" data-expanded={Boolean(title.trim())} inert={!title.trim()}>
+        <div className="inbox-actions">
+          <button className="button button-primary flex-1" disabled={creating || !title.trim()}>
+            {creating ? 'Добавляем…' : 'Добавить карточку'}
+          </button>
+          <button type="button" className="icon-button" aria-label="Очистить название" title="Очистить"
+            onClick={() => { setTitle(''); setError('') }}><X /></button>
+        </div>
+      </div>
     </form>
     <TransitionNotice className="inbox-error" error message={error} />
     {query.isPending && <p role="status">Загружаем входящие…</p>}

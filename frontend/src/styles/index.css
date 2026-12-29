@@ -25,6 +25,12 @@
   button { @apply cursor-pointer; }
   button:disabled { @apply cursor-wait opacity-65; }
   :focus-visible { @apply outline-2 outline-offset-2 outline-focus; }
+  * { scrollbar-width: thin; scrollbar-color: #c3d5e2 transparent; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background-color: #c3d5e2; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background-color: #a9c2d4; }
+  ::-webkit-scrollbar-corner { background: transparent; }
 }
 
 @layer components {
@@ -115,7 +121,7 @@
   .column-header .icon-button { @apply md:size-8; }
   .column-count { @apply text-xs text-secondary-text; }
   .drag-handle { @apply touch-none cursor-grab active:cursor-grabbing; }
-  .column-card-area { @apply min-h-16 flex-1 overflow-y-auto px-0.5 py-2; }
+  .column-card-area { @apply min-h-16 flex-1 overflow-y-auto px-0.5 py-2; scrollbar-gutter: stable; }
   .column-cards { @apply grid gap-2; }
   .column-task-add { @apply shrink-0 pt-1; }
   .column-task-add .form-stack { @apply p-1; }
@@ -146,7 +152,9 @@
   .placement-row button { @apply justify-self-start text-left sm:min-h-6; }
   .placement-notice:empty, .inbox-error:empty { @apply hidden; }
   .inbox-content { @apply mx-auto grid w-full max-w-[720px] gap-3; }
-  .inbox-form { @apply grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]; }
+  .inbox-form { @apply grid gap-2; }
+  .inbox-add-input { @apply min-h-11 w-full rounded-md border border-line bg-white px-3 placeholder:text-secondary-text hover:bg-hover md:min-h-10; }
+  .inbox-actions { @apply flex items-center gap-1; }
   .inbox-status { @apply pointer-events-none fixed right-4 bottom-5 z-20 max-w-[calc(100%-2rem)] px-3 py-2; }
   .inbox-row { display: grid; grid-template-rows: 1fr; opacity: 1; }
   .inbox-row > div { min-height: 0; overflow: clip; }
@@ -233,6 +241,7 @@
   .dialog::backdrop { transition: opacity 200ms; }
   .transition-notice { transition: opacity 160ms, transform 160ms, visibility 160ms allow-discrete; }
   .inline-reveal { transition: grid-template-rows 160ms, opacity 160ms, visibility 160ms allow-discrete; }
+  .column-card-area { transition: padding 160ms cubic-bezier(.2,.65,.35,1); }
   .inbox-row { transition: grid-template-rows 180ms, opacity 180ms; }
   .inbox-panel { transition: width 220ms cubic-bezier(.2,.65,.35,1); }
   .placement-number, .placement-badge, .placement-row { transition: opacity 160ms, transform 160ms; }

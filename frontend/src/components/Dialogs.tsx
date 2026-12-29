@@ -87,9 +87,11 @@ interface NameFormProps {
   children?: ReactNode
   describeError?: (failure: unknown) => string
   sequential?: boolean
+  /** Inline mode: hide the visible label and slim down the actions. */
+  compact?: boolean
 }
 
-export function NameForm({ initial = '', action, submitLabel, onSave, onClose, children, describeError, sequential }: NameFormProps) {
+export function NameForm({ initial = '', action, submitLabel, onSave, onClose, children, describeError, sequential, compact }: NameFormProps) {
   const dismiss = useContext(DialogDismiss)
   const [name, setName] = useState(initial)
   const [pending, setPending] = useState(false)
@@ -126,16 +128,16 @@ export function NameForm({ initial = '', action, submitLabel, onSave, onClose, c
     }
   }
   return (
-    <form className="form-stack" data-dirty={name !== initial} onSubmit={submit} noValidate>
+    <form className={compact ? 'form-stack gap-2' : 'form-stack'} data-dirty={name !== initial} onSubmit={submit} noValidate>
       <div className="field">
-        <label htmlFor={inputId}>Название</label>
+        <label className={compact ? 'sr-only' : undefined} htmlFor={inputId}>Название</label>
         <input id={inputId} ref={input} required autoFocus value={name} disabled={pending}
           aria-describedby={error ? `${inputId}-error` : undefined}
           onChange={(event) => { setName(event.target.value); setError('') }} />
       </div>
       {children}
       {error && <p id={`${inputId}-error`} className="error-notice" role="alert">{error}</p>}
-      <div className="dialog-actions">
+      <div className={compact ? 'dialog-actions justify-end' : 'dialog-actions'}>
         <button type="button" className="button button-secondary" onClick={dismiss ?? onClose} disabled={pending}>Отмена</button>
         <button className="button button-primary" disabled={pending}>{pending ? 'Сохраняем…' : submitLabel}</button>
       </div>

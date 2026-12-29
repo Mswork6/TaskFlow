@@ -20,7 +20,7 @@ def inbox_action(page, title, action):
 
 def add_inbox(page, title):
     page.get_by_label("Название новой задачи").fill(title)
-    page.get_by_role("button", name="Добавить задачу", exact=True).click()
+    page.get_by_role("button", name="Добавить карточку", exact=True).click()
     expect(page.get_by_role("button", name=title, exact=True)).to_be_visible()
     expect(page.get_by_label("Название новой задачи")).to_have_value("")
 
