@@ -100,7 +100,7 @@ export function AppShell({ user }: { user: User }) {
         </div>
       </dialog>
       <main className="workspace"><Outlet context={{ userId: user.id, menu } satisfies WorkspaceContext} /></main>
-      {creating && <CreateBoardDialog userId={user.id} onClose={() => setCreating(false)} />}
+      {creating && <CreateBoardDialog userId={user.id} boards={boards} onClose={() => setCreating(false)} />}
     </div>
   )
 }

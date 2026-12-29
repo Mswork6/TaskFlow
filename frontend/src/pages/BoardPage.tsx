@@ -1,11 +1,11 @@
 import { Users } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import * as api from '../api/boards'
 import { ActionMenu } from '../components/ActionMenu'
 import type { WorkspaceContext } from '../components/AppShell'
 import { BoardColumns } from '../components/BoardColumns'
-import { ConfirmDialog, Dialog, NameForm } from '../components/Dialogs'
+import { ConfirmDialog, Dialog, DialogNotice, NameForm } from '../components/Dialogs'
 import { MembersDialog } from '../components/MembersDialog'
 import { useBoard, useBoardListCache, useBoardOperation } from '../hooks/boards'
 import type { BoardColumn, BoardDetail } from '../types/api'
@@ -29,17 +29,23 @@ function BoardRoute({ id, userId }: { id: string; userId: string }) {
   if (query.isPending || (query.data === null && query.isFetching)) {
     return <WorkspacePage title="Доска"><p role="status">Загружаем доску…</p></WorkspacePage>
   }
-  if (query.isError) return (
+  if (query.isError && !query.data) return (
     <WorkspacePage title="Доска">
       <p className="error-notice" role="alert">{api.boardError(query.error, 'загрузить доску')}</p>
       <button className="button button-secondary mt-3" onClick={() => { void query.refetch() }}>Повторить</button>
     </WorkspacePage>
   )
   if (!query.data) return <Navigate to="/inbox" replace state={{ unavailable: true }} />
-  return <BoardWorkspace board={query.data} userId={userId} />
+  return <BoardWorkspace board={query.data} userId={userId} refreshNotice={query.isError && (
+    <div className="error-notice" role="alert">
+      <p>{api.boardError(query.error, 'обновить доску')} Показаны последние загруженные данные.</p>
+      <button className="text-button" type="button" disabled={query.isFetching}
+        onClick={() => { void query.refetch() }}>{query.isFetching ? 'Обновляем…' : 'Повторить загрузку'}</button>
+    </div>
+  )} />
 }
 
-function BoardWorkspace({ board, userId }: { board: BoardDetail; userId: string }) {
+function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; userId: string; refreshNotice: ReactNode }) {
   const [selection, setSelection] = useState<Selection | null>(null)
   const [moving, setMoving] = useState(false)
   const [moveError, setMoveError] = useState('')
@@ -78,8 +84,9 @@ function BoardWorkspace({ board, userId }: { board: BoardDetail; userId: string 
       ] : [{ label: 'Покинуть доску', danger: true, run: () => setSelection({ kind: 'leave' }) }]} />
     </>
   )
-  return (
+  const workspace = (
     <WorkspacePage title={board.name} actions={controls} board>
+      {!selection && refreshNotice && <div className="board-feedback">{refreshNotice}</div>}
       {moveError && <p className="error-notice board-feedback" role="alert">{moveError}</p>}
       {moving && <p className="board-feedback text-secondary-text" role="status">Сохраняем порядок колонок…</p>}
       <BoardColumns columns={columns} busy={busy} actions={{
@@ -141,4 +148,7 @@ function BoardWorkspace({ board, userId }: { board: BoardDetail; userId: string 
       )}
     </WorkspacePage>
   )
+  return <DialogNotice.Provider value={refreshNotice && <div className="mb-3">{refreshNotice}</div>}>
+    {workspace}
+  </DialogNotice.Provider>
 }

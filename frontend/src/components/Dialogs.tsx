@@ -1,12 +1,15 @@
 import { X } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { boardError } from '../api/boards'
+
+export const DialogNotice = createContext<ReactNode>(null)
 
 export function Dialog({ title, onClose, children, busy = false }: {
   title: string; onClose: () => void; children: ReactNode; busy?: boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
+  const notice = useContext(DialogNotice)
   useEffect(() => {
     const element = dialog.current
     element?.showModal()
@@ -19,7 +22,7 @@ export function Dialog({ title, onClose, children, busy = false }: {
         <h2 id={titleId}>{title}</h2>
         <button type="button" className="icon-button" aria-label="Закрыть диалог" disabled={busy} onClick={onClose}><X /></button>
       </header>
-      <div className="dialog-content">{children}</div>
+      <div className="dialog-content">{notice}{children}</div>
     </dialog>
   )
 }
@@ -31,9 +34,10 @@ interface NameFormProps {
   onSave: (name: string) => Promise<void>
   onClose: () => void
   children?: ReactNode
+  describeError?: (failure: unknown) => string
 }
 
-export function NameForm({ initial = '', action, submitLabel, onSave, onClose, children }: NameFormProps) {
+export function NameForm({ initial = '', action, submitLabel, onSave, onClose, children, describeError }: NameFormProps) {
   const [name, setName] = useState(initial)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -50,7 +54,7 @@ export function NameForm({ initial = '', action, submitLabel, onSave, onClose, c
     try {
       await onSave(name.trim())
     } catch (failure) {
-      setError(boardError(failure, action))
+      setError(describeError ? describeError(failure) : boardError(failure, action))
     } finally {
       setPending(false)
     }

@@ -20,7 +20,7 @@ export function useBoards(userId: string) {
 export function useBoardListCache(userId: string) {
   const client = useQueryClient()
   const key = listKey(userId)
-  const refresh = () => { void client.invalidateQueries({ queryKey: key }) }
+  const refresh = () => client.invalidateQueries({ queryKey: key })
   return {
     update(board: BoardSummary) {
       void client.cancelQueries({ queryKey: key })
@@ -30,14 +30,17 @@ export function useBoardListCache(userId: string) {
           ? old.map((item) => item.id === board.id ? board : item)
           : [...old, board]
       })
-      refresh()
+      void refresh()
     },
     remove(id: string) {
       void client.cancelQueries({ queryKey: key })
       client.setQueryData<BoardSummary[]>(key, (old) => old?.filter((item) => item.id !== id))
-      refresh()
+      void refresh()
     },
-    refresh,
+    refresh() {
+      void client.cancelQueries({ queryKey: key })
+      return refresh()
+    },
   }
 }
 
@@ -112,6 +115,7 @@ export function useBoardOperation(userId: string, id?: string) {
     remove()
   }
   const mutation = useMutation({
+    retry: false,
     mutationFn: (operation: () => Promise<unknown>) => authorized(operation),
     onError: async (error) => {
       if (!id || !isCurrent()) return

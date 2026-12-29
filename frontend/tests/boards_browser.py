@@ -90,6 +90,75 @@ def add_member(page, email):
     dialog.get_by_role("button", name="Пригласить", exact=True).click()
 
 
+def check_background_refresh(page, origin, board_url):
+    page.get_by_label("Действия колонки «Проверка»", exact=True).click()
+    page.get_by_role("button", name="Переименовать", exact=True).click()
+    dialog = page.get_by_role("dialog", name="Переименовать колонку")
+    draft = dialog.get_by_label("Название")
+    draft.fill("Несохранённое название")
+    board_api = f"{origin}/api/v1/boards/{board_url.rsplit('/', 1)[-1]}"
+
+    def server_unavailable(route):
+        route.fulfill(status=503, json={"code": "unavailable", "message": "Test outage"})
+
+    page.bring_to_front()
+    for fail in (lambda route: route.abort("connectionreset"), server_unavailable):
+        page.route(board_api, fail)
+        page.evaluate("window.dispatchEvent(new Event('visibilitychange'))")
+        expect(dialog.get_by_role("alert")).to_contain_text("Показаны последние загруженные данные.")
+        expect(draft).to_have_value("Несохранённое название")
+        expect(page.locator(".workspace-header h1")).to_have_text("Рабочий спринт")
+        expect(page.locator(".board-column h2")).to_have_text(["Проверка", "План", "Готово"])
+        expect(page).to_have_url(board_url)
+
+        page.unroute(board_api, fail)
+        with page.expect_response(lambda response: response.url == board_api and response.ok):
+            dialog.get_by_role("button", name="Повторить загрузку").click()
+        expect(dialog.get_by_role("alert")).to_have_count(0)
+        expect(draft).to_have_value("Несохранённое название")
+
+    dialog.get_by_role("button", name="Отмена").click()
+    column_order(page, ["Проверка", "План", "Готово"])
+
+
+def check_unconfirmed_creation(page, origin):
+    board_api = f"{origin}/api/v1/boards"
+    name = "Доска с потерянным ответом"
+    created = []
+
+    def lose_post_response(route):
+        if route.request.method != "POST":
+            route.continue_()
+            return
+        response = route.fetch()
+        assert response.status == 201
+        created.append(response.json()["id"])
+        route.abort("connectionreset")
+
+    page.route(board_api, lose_post_response)
+    page.get_by_role("button", name="Создать доску", exact=True).click()
+    dialog = page.get_by_role("dialog", name="Создать доску")
+    dialog.get_by_label("Название").fill(name)
+    dialog.get_by_role("radio", name="Общая").check()
+    with page.expect_response(lambda response: (
+        response.url == board_api and response.request.method == "GET" and response.ok
+    )):
+        dialog.get_by_role("button", name="Создать", exact=True).click()
+    expect(dialog.get_by_role("alert")).to_contain_text("Проверьте список досок перед повторной отправкой.")
+    expect(dialog.get_by_role("status")).to_contain_text(f"В списке есть доска «{name}»")
+    expect(dialog.get_by_label("Название")).to_have_value(name)
+    expect(dialog.get_by_role("radio", name="Общая")).to_be_checked()
+    with page.expect_response(lambda response: (
+        response.url == board_api and response.request.method == "GET" and response.ok
+    )):
+        dialog.get_by_role("button", name="Обновить список досок").click()
+    assert len(created) == 1
+
+    dialog.get_by_role("button", name="Отмена").click()
+    expect(page.get_by_role("link", name=name, exact=True)).to_have_attribute("href", f"/boards/{created[0]}")
+    page.unroute(board_api, lose_post_response)
+
+
 def scenario(browser, origin):
     owner_context = browser.new_context(viewport={"width": 1440, "height": 900})
     member_context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
@@ -101,6 +170,7 @@ def scenario(browser, origin):
     owner.on("pageerror", lambda error: page_errors.append(str(error)))
     member.on("pageerror", lambda error: page_errors.append(str(error)))
 
+    check_unconfirmed_creation(owner, origin)
     shared_url = create_board(owner, "Роадмап", shared=True)
     shared_nav = owner.locator(".nav-group").filter(has=owner.get_by_role("heading", name="Общие доски"))
     expect(shared_nav.get_by_role("link", name="Роадмап")).to_be_visible()
@@ -130,6 +200,7 @@ def scenario(browser, origin):
     column_order(owner, ["Проверка", "План", "Готово"])
     owner.reload()
     column_order(owner, ["Проверка", "План", "Готово"])
+    check_background_refresh(owner, origin, board_url)
 
     owner.get_by_role("button", name="Пригласить участника").click()
     add_member(owner, f"missing-{uuid4().hex}@example.com")
@@ -184,11 +255,17 @@ def scenario(browser, origin):
     deletion.get_by_role("button", name="Удалить колонку").click()
     expect(member.get_by_role("heading", name="Колонка участника")).to_have_count(0)
 
+    member.get_by_label("Действия колонки «Проверка»", exact=True).click()
+    member.get_by_role("button", name="Переименовать", exact=True).click()
+    lost_form = member.get_by_role("dialog", name="Переименовать колонку")
+    lost_form.get_by_label("Название").fill("Черновик участника")
     owner.get_by_role("button", name=f"Исключить {member_credentials['email']}", exact=True).click()
     owner.get_by_role("dialog", name="Исключить участника?").get_by_role("button", name="Исключить").click()
     expect(owner.get_by_text("исключён.", exact=False)).to_be_visible()
-    member.goto(board_url)
+    member.bring_to_front()
+    member.evaluate("window.dispatchEvent(new Event('visibilitychange'))")
     expect(member).to_have_url(f"{origin}/inbox")
+    expect(lost_form).to_have_count(0)
     add_member(owner, member_credentials["email"])
     expect(owner.get_by_role("list", name="Состав доски")).to_contain_text(member_credentials["email"])
     member.goto(board_url)
