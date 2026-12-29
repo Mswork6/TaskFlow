@@ -131,10 +131,16 @@
   .dialog-header h2 { @apply text-lg leading-[26px] font-semibold; }
   .dialog-content { @apply wrap-anywhere p-4; }
   .task-dialog { @apply m-0 h-dvh max-h-none w-full max-w-none rounded-none border-0 md:m-auto md:h-fit md:max-h-[calc(100%-2rem)] md:max-w-[680px] md:rounded-lg md:border; }
-  .task-dialog[open] { opacity: 1; transform: none; }
-  .task-dialog[open][data-closing="true"] { opacity: 0; transform: translateY(6px) scale(.99); pointer-events: none; }
-  .task-dialog::backdrop { background-color: rgb(24 26 29 / 32%); }
-  .task-dialog[data-closing="true"]::backdrop { background-color: transparent; }
+  .dialog[open] { opacity: 1; transform: none; }
+  .dialog[open][data-closing="true"] { opacity: 0; transform: translateY(6px) scale(.99); pointer-events: none; }
+  .dialog::backdrop { background-color: rgb(24 26 29 / 32%); opacity: 1; }
+  .dialog[data-closing="true"]::backdrop { opacity: 0; }
+  .transition-notice { opacity: 0; visibility: hidden; transform: translateY(3px); }
+  .transition-notice[data-visible="true"] { opacity: 1; visibility: visible; transform: none; }
+  .editor-notice-slot { @apply min-h-9; }
+  .inline-reveal { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
+  .inline-reveal[data-expanded="true"] { grid-template-rows: 1fr; opacity: 1; visibility: visible; }
+  .inline-reveal > div { min-height: 0; overflow: hidden; }
   .task-dialog .dialog-header { @apply sticky top-0 z-10 bg-white; }
   .task-fields { @apply grid items-start gap-3 sm:grid-cols-2; }
   .task-editor-actions { @apply flex flex-wrap justify-end gap-2 border-t border-line pt-3; }
@@ -188,11 +194,13 @@
 @media (prefers-reduced-motion: no-preference) {
   .column-cards[data-projecting="true"] > .task-card { transition: transform 210ms cubic-bezier(.2,.65,.35,1); }
   .floating-panel { transition: opacity 150ms, transform 150ms, display 150ms allow-discrete, overlay 150ms allow-discrete; }
-  .task-dialog { transition: opacity 200ms, transform 200ms; }
-  .task-dialog::backdrop { transition: background-color 200ms; }
+  .dialog { transition: opacity 200ms, transform 200ms; }
+  .dialog::backdrop { transition: opacity 200ms; }
+  .transition-notice { transition: opacity 160ms, transform 160ms, visibility 160ms allow-discrete; }
+  .inline-reveal { transition: grid-template-rows 160ms, opacity 160ms, visibility 160ms allow-discrete; }
   @starting-style {
     .floating-panel:popover-open { opacity: 0; transform: translateY(-4px) scale(.98); }
-    .task-dialog[open] { opacity: 0; transform: translateY(6px) scale(.99); }
-    .task-dialog[open]::backdrop { background-color: transparent; }
+    .dialog[open] { opacity: 0; transform: translateY(6px) scale(.99); }
+    .dialog[open]::backdrop { opacity: 0; }
   }
 }

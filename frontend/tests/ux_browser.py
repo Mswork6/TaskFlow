@@ -5,7 +5,7 @@ import argparse
 from playwright.sync_api import expect, sync_playwright
 
 from boards_browser import login, register
-from tasks_browser import api, board, card, column, details, tasks_in
+from tasks_browser import api, board, card, choose, column, details, tasks_in
 
 
 def open_menu(page, title):
@@ -99,6 +99,23 @@ def desktop_checks(page, origin, workspace, target):
     menu, _ = open_menu(page, first)
     page.get_by_role("heading", name=workspace["name"]).click()
     expect(menu).not_to_be_visible()
+
+    menu, _ = open_menu(page, first)
+    menu.get_by_role("menuitem", name="Переместить карточку").click()
+    move = page.get_by_role("dialog", name="Переместить карточку")
+    choose(move, "Колонка", source)
+    page.mouse.click(12, 100)
+    discard = page.get_by_role("dialog", name="Закрыть без сохранения?")
+    expect(discard).to_be_visible()
+    discard.get_by_role("button", name="Закрыть без сохранения", exact=True).click()
+    expect(discard).to_have_attribute("data-closing", "true")
+    expect(discard).to_have_count(0)
+    menu, _ = open_menu(page, first)
+    menu.get_by_role("menuitem", name="Удалить карточку с доски").click()
+    deletion = page.get_by_role("dialog", name="Удалить карточку с доски?")
+    page.mouse.click(12, 100)
+    expect(deletion).to_have_attribute("data-closing", "true")
+    expect(deletion).to_have_count(0)
 
     dialog = details(page, first)
     width, height = dialog.evaluate("(element) => [element.offsetWidth, element.offsetHeight]")

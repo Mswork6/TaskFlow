@@ -3,26 +3,42 @@ import { createContext, useContext, useEffect, useId, useRef, useState, type For
 import { boardError } from '../api/boards'
 
 export const DialogNotice = createContext<ReactNode>(null)
+export const DialogExit = createContext<(after: () => void) => void>((after) => after())
+const DialogDismiss = createContext<(() => void) | null>(null)
 
-export function Dialog({ title, onClose, children, busy = false, wide = false, closing = false, onClosed }: {
+export function Dialog({ title, onClose, children, busy = false, wide = false, closing = false, onClosed, beforeDismiss }: {
   title: string; onClose: () => void; children: ReactNode; busy?: boolean; wide?: boolean
   closing?: boolean; onClosed?: () => void
+  beforeDismiss?: () => boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const notice = useContext(DialogNotice)
   const pointerOnBackdrop = useRef(false)
+  const [exit, setExit] = useState<{ after: () => void }>()
+  const [discard, setDiscard] = useState(false)
+  const leaving = closing || Boolean(exit)
+  const beginExit = (after: () => void) => setExit((current) => current ?? { after })
+  function dismiss() {
+    if (busy || leaving) return
+    if (beforeDismiss && !beforeDismiss()) return
+    if (onClosed) onClose()
+    else if (discard) setDiscard(false)
+    else if (dialog.current?.querySelector('form[data-dirty="true"]')) setDiscard(true)
+    else beginExit(onClose)
+  }
   useEffect(() => {
     const element = dialog.current
     element?.showModal()
     return () => { element?.close() }
   }, [])
   useEffect(() => {
-    if (!closing || !onClosed) return
+    const after = exit?.after ?? (closing ? onClosed : undefined)
+    if (!after) return
     const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200
-    const timer = window.setTimeout(onClosed, duration)
+    const timer = window.setTimeout(after, duration)
     return () => window.clearTimeout(timer)
-  }, [closing, onClosed])
+  }, [closing, exit, onClosed])
   function outside(event: { target: EventTarget; currentTarget: HTMLDialogElement; clientX: number; clientY: number }) {
     if (event.target !== event.currentTarget) return false
     const rect = event.currentTarget.getBoundingClientRect()
@@ -30,18 +46,29 @@ export function Dialog({ title, onClose, children, busy = false, wide = false, c
   }
   return (
     <dialog ref={dialog} className={wide ? 'dialog surface task-dialog' : 'dialog surface'} aria-labelledby={titleId}
-      data-closing={closing}
-      onPointerDown={(event) => { pointerOnBackdrop.current = wide && outside(event) }}
+      data-closing={leaving}
+      onPointerDown={(event) => { pointerOnBackdrop.current = outside(event) }}
       onClick={(event) => {
-        if (pointerOnBackdrop.current && outside(event) && !busy && !closing) onClose()
+        if (pointerOnBackdrop.current && outside(event)) dismiss()
         pointerOnBackdrop.current = false
       }}
-      onCancel={(event) => { event.preventDefault(); if (!busy && !closing) onClose() }}>
+      onCancel={(event) => { event.preventDefault(); dismiss() }}>
       <header className="dialog-header">
-        <h2 id={titleId}>{title}</h2>
-        <button type="button" className="icon-button" aria-label="Закрыть диалог" disabled={busy || closing} onClick={onClose}><X /></button>
+        <h2 id={titleId}>{discard ? 'Закрыть без сохранения?' : title}</h2>
+        <button type="button" className="icon-button" aria-label="Закрыть диалог" disabled={busy || leaving} onClick={dismiss}><X /></button>
       </header>
-      <div className="dialog-content">{notice}{children}</div>
+      <div className="dialog-content" inert={leaving}>
+        <div hidden={discard}><DialogDismiss.Provider value={dismiss}>
+          <DialogExit.Provider value={beginExit}>{notice}{children}</DialogExit.Provider>
+        </DialogDismiss.Provider></div>
+        {discard && <div className="form-stack">
+          <p>В форме есть несохранённые изменения.</p>
+          <div className="dialog-actions">
+            <button type="button" autoFocus className="button button-secondary" onClick={() => setDiscard(false)}>Продолжить редактирование</button>
+            <button type="button" className="button button-danger" onClick={() => beginExit(onClose)}>Закрыть без сохранения</button>
+          </div>
+        </div>}
+      </div>
     </dialog>
   )
 }
@@ -58,6 +85,7 @@ interface NameFormProps {
 }
 
 export function NameForm({ initial = '', action, submitLabel, onSave, onClose, children, describeError, resetOnSave }: NameFormProps) {
+  const dismiss = useContext(DialogDismiss)
   const [name, setName] = useState(initial)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -85,7 +113,7 @@ export function NameForm({ initial = '', action, submitLabel, onSave, onClose, c
     }
   }
   return (
-    <form className="form-stack" onSubmit={submit} noValidate>
+    <form className="form-stack" data-dirty={name !== initial} onSubmit={submit} noValidate>
       <div className="field">
         <label htmlFor={inputId}>Название</label>
         <input id={inputId} ref={input} required autoFocus value={name} disabled={pending}
@@ -95,17 +123,19 @@ export function NameForm({ initial = '', action, submitLabel, onSave, onClose, c
       {children}
       {error && <p id={`${inputId}-error`} className="error-notice" role="alert">{error}</p>}
       <div className="dialog-actions">
-        <button type="button" className="button button-secondary" onClick={onClose} disabled={pending}>Отмена</button>
+        <button type="button" className="button button-secondary" onClick={dismiss ?? onClose} disabled={pending}>Отмена</button>
         <button className="button button-primary" disabled={pending}>{pending ? 'Сохраняем…' : submitLabel}</button>
       </div>
     </form>
   )
 }
 
-export function Confirmation({ description, label, action, onConfirm, onClose, danger = true, describeError }: {
+export function Confirmation({ description, label, action, onConfirm, onClose, danger = true, describeError, afterConfirm }: {
   description: ReactNode; label: string; action: string; onConfirm: () => Promise<void>
   onClose: () => void; danger?: boolean; describeError?: (failure: unknown) => string
+  afterConfirm?: () => void
 }) {
+  const exit = useContext(DialogExit)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   async function confirm() {
@@ -114,6 +144,7 @@ export function Confirmation({ description, label, action, onConfirm, onClose, d
     setError('')
     try {
       await onConfirm()
+      if (afterConfirm) exit(afterConfirm)
     } catch (failure) {
       setError(describeError ? describeError(failure) : boardError(failure, action))
     } finally {
@@ -134,5 +165,8 @@ export function Confirmation({ description, label, action, onConfirm, onClose, d
 }
 
 export function ConfirmDialog({ title, busy, ...props }: { title: string; busy: boolean } & Parameters<typeof Confirmation>[0]) {
-  return <Dialog title={title} onClose={props.onClose} busy={busy}><Confirmation {...props} /></Dialog>
+  const [closing, setClosing] = useState(false)
+  return <Dialog title={title} onClose={() => setClosing(true)} busy={busy} closing={closing} onClosed={props.onClose}>
+    <Confirmation {...props} onClose={() => setClosing(true)} />
+  </Dialog>
 }

@@ -1,10 +1,11 @@
-import { closestCenter, defaultDropAnimationSideEffects, DndContext, DragOverlay, KeyboardSensor, PointerSensor, pointerWithin,
-  useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragMoveEvent,
+import { closestCenter, DndContext, DragOverlay, KeyboardSensor, PointerSensor, pointerWithin,
+  useDroppable, useSensor, useSensors, type CollisionDetection, type DragCancelEvent, type DragEndEvent, type DragMoveEvent,
   type KeyboardCoordinateGetter } from '@dnd-kit/core'
 import { horizontalListSortingStrategy, SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, Plus } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { taskError } from '../api/tasks'
 import type { BoardCard, BoardColumn, Placement } from '../types/api'
 import { projectPlacement } from '../types/placementOrder'
@@ -22,11 +23,6 @@ const motionDuration = 210
 const motionEase = 'cubic-bezier(.2,.65,.35,1)'
 const cardGap = 8
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
-const dropAnimation = {
-  duration: motionDuration, easing: motionEase,
-  sideEffects: defaultDropAnimationSideEffects({ styles: { active: { opacity: '0' } } }),
-}
-
 type Slot = { columnId: string; position: number }
 type CardDrag = { card: BoardCard; height: number; slot: Slot }
 
@@ -108,6 +104,12 @@ function SortableColumn({ column, index, total, disabled, actions, shared, cardA
   shared: boolean; cardActions: CardActions; drag?: CardDrag
 }) {
   const [addingTask, setAddingTask] = useState(false)
+  const [keepForm, setKeepForm] = useState(false)
+  useEffect(() => {
+    if (addingTask) { setKeepForm(true); return }
+    const timer = window.setTimeout(() => setKeepForm(false), reducedMotion() ? 0 : 160)
+    return () => window.clearTimeout(timer)
+  }, [addingTask])
   const sortable = useSortable({ id: column.id, disabled, data: { kind: 'column', columnId: column.id, index } })
   const lane = useDroppable({ id: `lane-${column.id}`, disabled,
     data: { kind: 'lane', columnId: column.id, empty: column.cards.length === 0 } })
@@ -146,12 +148,15 @@ function SortableColumn({ column, index, total, disabled, actions, shared, cardA
       <div className="column-task-add" onKeyDown={(event) => {
         if (event.key === 'Escape' && !disabled && addingTask) setAddingTask(false)
       }}>
-        {addingTask ? (
-          <NameForm action="создать задачу" submitLabel="Добавить" onClose={() => setAddingTask(false)} resetOnSave
-            describeError={(error) => taskError(error, 'создать задачу')}
-            onSave={(title) => cardActions.create(column.id, title)} />
-        ) : <button type="button" className="button add-task-button" disabled={disabled}
-          onClick={() => setAddingTask(true)}><Plus />Добавить задачу</button>}
+        <div className="inline-reveal" data-expanded={addingTask} inert={!addingTask}>
+          <div>{(addingTask || keepForm) && <NameForm action="создать задачу" submitLabel="Добавить"
+            onClose={() => setAddingTask(false)} resetOnSave describeError={(error) => taskError(error, 'создать задачу')}
+            onSave={(title) => cardActions.create(column.id, title)} />}</div>
+        </div>
+        <div className="inline-reveal" data-expanded={!addingTask} inert={addingTask}>
+          <div><button type="button" className="button add-task-button" disabled={disabled}
+            onClick={() => setAddingTask(true)}><Plus />Добавить задачу</button></div>
+        </div>
       </div>
     </section>
   )
@@ -164,6 +169,8 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
   const [adding, setAdding] = useState(false)
   const [drag, setDrag] = useState<CardDrag>()
   const [pendingDrop, setPendingDrop] = useState<Placement>()
+  const [landing, setLanding] = useState<{ card: BoardCard; rect: { top: number; left: number; width: number }; finish?: () => void }>()
+  const landingNode = useRef<HTMLDivElement>(null)
   const board = useRef<HTMLDivElement>(null)
   const firstRects = useRef<Map<string, DOMRect> | undefined>(undefined)
   const visualColumns = pendingDrop ? projectPlacement(columns, pendingDrop) : columns
@@ -196,6 +203,26 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
         { duration: motionDuration, easing: motionEase })
     })
   })
+  useLayoutEffect(() => {
+    if (!landing) return
+    const preview = landingNode.current
+    const target = board.current?.querySelector<HTMLElement>(`[data-placement-id="${landing.card.id}"]`)
+    if (!preview || !target) { landing.finish?.(); setLanding(undefined); return }
+    const rect = target.getBoundingClientRect()
+    target.style.visibility = 'hidden'
+    const animation = preview.animate([
+      { transform: 'none' },
+      { transform: `translate(${rect.left - landing.rect.left}px,${rect.top - landing.rect.top}px)` },
+    ], { duration: motionDuration, easing: motionEase, fill: 'forwards' })
+    animation.onfinish = () => {
+      setLanding(undefined)
+      landing.finish?.()
+    }
+    return () => {
+      animation.cancel()
+      target.style.visibility = ''
+    }
+  }, [landing])
 
   function slotAt(event: DragMoveEvent, card: BoardCard): Slot | undefined {
     const pointerSlot = event.collisions?.[0]?.data?.slot as Slot | undefined
@@ -214,8 +241,10 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
     })
   }
 
-  function cancelDrag() {
+  function cancelDrag(event?: DragCancelEvent | DragEndEvent) {
     rememberPositions(drag?.card.id)
+    const rect = event?.active.rect.current.translated
+    if (drag && rect && !reducedMotion()) setLanding({ card: drag.card, rect })
     setDrag(undefined)
   }
 
@@ -230,16 +259,19 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
     const card = findCard(event.active.id)
     const slot = card && slotAt(event, card)
     if (busy || pendingDrop || !card || !slot || (card.column_id === slot.columnId && card.position === slot.position)) {
-      cancelDrag()
+      cancelDrag(event)
       return
     }
     rememberPositions(card.id)
+    const rect = event.active.rect.current.translated
+    const arrived = rect && !reducedMotion()
+      ? new Promise<void>((finish) => setLanding({ card, rect, finish }))
+      : Promise.resolve()
     setPendingDrop({ id: card.id, task_id: card.task_id, board_id: card.board_id,
       column_id: slot.columnId, position: slot.position })
     setDrag(undefined)
     // Keep the visual order until both the landing animation and the authoritative response are settled.
-    const landing = reducedMotion() ? Promise.resolve() : new Promise((done) => window.setTimeout(done, motionDuration))
-    void Promise.allSettled([landing, cardActions.drop(card, slot.columnId, slot.position)]).then(() => {
+    void Promise.allSettled([arrived, cardActions.drop(card, slot.columnId, slot.position)]).then(() => {
       rememberPositions()
       setPendingDrop(undefined)
     })
@@ -261,6 +293,7 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
     <div ref={board} className="column-scroll" tabIndex={0} role="region" aria-label="Колонки доски">
       <DndContext sensors={sensors} collisionDetection={collisionDetection} onDragEnd={commitDrag}
         onDragStart={({ active }) => {
+          setLanding(undefined)
           if (active.data.current?.kind !== 'card') return
           const card = findCard(active.id)
           if (card) setDrag({ card, height: active.rect.current.initial?.height ??
@@ -281,10 +314,15 @@ export function BoardColumns({ columns, busy, actions, create, shared, cardActio
             index={index} total={columns.length} disabled={busy || Boolean(pendingDrop)}
             actions={actions} shared={shared} cardActions={cardActions} drag={drag} />)}
         </SortableContext>
-        <DragOverlay dropAnimation={reducedMotion() ? null : dropAnimation} style={{ pointerEvents: 'none' }}>
+        <DragOverlay dropAnimation={null} style={{ pointerEvents: 'none' }}>
           {drag && <TaskDragPreview card={drag.card} shared={shared} />}
         </DragOverlay>
       </DndContext>
+      {landing && createPortal(
+        <div ref={landingNode} className="pointer-events-none fixed z-40"
+          style={{ top: landing.rect.top, left: landing.rect.left, width: landing.rect.width }}>
+          <TaskDragPreview card={landing.card} shared={shared} />
+        </div>, document.body)}
       {add}
     </div>
   )

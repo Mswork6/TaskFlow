@@ -3,6 +3,7 @@ import { taskError } from '../api/tasks'
 import type { Task, TaskChanges, User } from '../types/api'
 import { Confirmation, Dialog } from './Dialogs'
 import { TaskDate, TaskSelect } from './TaskFields'
+import { TransitionNotice } from './TransitionNotice'
 
 export const priorityLabels = { low: 'Низкий', medium: 'Средний', high: 'Высокий' }
 
@@ -21,10 +22,11 @@ interface TaskDetailsProps {
   notice?: ReactNode
   onSave: (changes: TaskChanges) => Promise<void>
   onDelete?: () => Promise<void>
+  afterDelete?: () => void
   onClose: () => void
 }
 
-export function TaskDetails({ task, assignment, notice, onSave, onDelete, onClose }: TaskDetailsProps) {
+export function TaskDetails({ task, assignment, notice, onSave, onDelete, afterDelete, onClose }: TaskDetailsProps) {
   const [draft, setDraft] = useState<Partial<Fields>>({})
   const [view, setView] = useState<'edit' | 'discard' | 'delete'>('edit')
   const [pending, setPending] = useState(false)
@@ -98,7 +100,7 @@ export function TaskDetails({ task, assignment, notice, onSave, onDelete, onClos
           onClose={() => setView('edit')} onConfirm={async () => {
             setPending(true)
             try { await onDelete() } finally { setPending(false) }
-          }} describeError={(failure) => taskError(failure, 'удалить задачу целиком')} />
+          }} afterConfirm={afterDelete ?? onClose} describeError={(failure) => taskError(failure, 'удалить задачу целиком')} />
       )}
       {view === 'edit' && (
         <form className="form-stack task-editor" onSubmit={save}>
@@ -142,8 +144,10 @@ export function TaskDetails({ task, assignment, notice, onSave, onDelete, onClos
               {assignment.notice}
             </div>
           )}
-          {error && <p className="error-notice" role="alert">{error}</p>}
-          {saved && <p className="success" role="status">Изменения сохранены.</p>}
+          <div className="editor-notice-slot">
+            <TransitionNotice className={error ? '' : 'success'} error={Boolean(error)}
+              message={error || (saved ? 'Изменения сохранены.' : '')} />
+          </div>
           <div className="task-editor-actions">
             {onDelete && <button type="button" className="button danger-text task-delete" disabled={pending}
               onClick={() => setView('delete')}>Удалить задачу целиком</button>}

@@ -120,6 +120,9 @@ def check_background_refresh(page, origin, board_url):
         expect(draft).to_have_value("Несохранённое название")
 
     dialog.get_by_role("button", name="Отмена").click()
+    page.get_by_role("dialog", name="Закрыть без сохранения?").get_by_role(
+        "button", name="Закрыть без сохранения", exact=True
+    ).click()
     column_order(page, ["Проверка", "План", "Готово"])
 
 
@@ -157,6 +160,9 @@ def check_unconfirmed_creation(page, origin):
     assert len(created) == 1
 
     dialog.get_by_role("button", name="Отмена").click()
+    page.get_by_role("dialog", name="Закрыть без сохранения?").get_by_role(
+        "button", name="Закрыть без сохранения", exact=True
+    ).click()
     expect(page.get_by_role("link", name=name, exact=True)).to_have_attribute("href", f"/boards/{created[0]}")
     page.unroute(board_api, lose_post_response)
 

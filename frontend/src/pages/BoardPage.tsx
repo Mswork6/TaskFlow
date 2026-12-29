@@ -9,6 +9,7 @@ import { BoardColumns } from '../components/BoardColumns'
 import { BoardTaskDetails, DeleteCardDialog, MoveCardDialog } from '../components/BoardTaskDialogs'
 import { ConfirmDialog, Dialog, DialogNotice, NameForm } from '../components/Dialogs'
 import { MembersDialog } from '../components/MembersDialog'
+import { TransitionNotice } from '../components/TransitionNotice'
 import { useBoard, useBoardListCache, useBoardOperation } from '../hooks/boards'
 import { useTaskData } from '../hooks/taskData'
 import type { BoardCard, BoardColumn, BoardDetail } from '../types/api'
@@ -112,10 +113,9 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
   const workspace = (
     <WorkspacePage title={board.name} actions={controls} board>
       {!selection && refreshNotice && <div className="board-feedback">{refreshNotice}</div>}
-      {moveError && <p className="board-progress surface error-notice" role="alert">{moveError}</p>}
-      {moving && <p className="board-progress surface" role="status">
-        {moving === 'column' ? 'Сохраняем порядок колонок…' : 'Сохраняем положение карточки…'}
-      </p>}
+      <TransitionNotice className="board-progress surface" error={Boolean(moveError)}
+        message={moveError || (moving === 'column' ? 'Сохраняем порядок колонок…'
+          : moving === 'card' ? 'Сохраняем положение карточки…' : '')} />
       <BoardColumns columns={columns} busy={busy} actions={{
         move: (column, position) => { void move(column, position) },
         rename: (column) => setSelection({ kind: 'rename-column', column }),
@@ -141,10 +141,11 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
           onMove={(columnId, position) => moveCard(card, columnId, position)} />
       )}
       {card && selection?.kind === 'delete-card' && (
-        <DeleteCardDialog card={card} busy={busy} onClose={close} onDelete={async () => {
-          await operation.run(() => tasks.deletePlacement(card.id))
+        <DeleteCardDialog card={card} busy={busy} onClose={close} afterDelete={() => {
           close()
-          await operation.refreshRelated()
+          void operation.refreshRelated()
+        }} onDelete={async () => {
+          await operation.run(() => tasks.deletePlacement(card.id))
         }} />
       )}
       {selection?.kind === 'members' && <MembersDialog board={board} userId={userId} onClose={close} />}
@@ -162,21 +163,19 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
       {selection?.kind === 'delete-board' && owner && (
         <ConfirmDialog title="Удалить доску?" label="Удалить доску" action="удалить доску" onClose={close} busy={busy}
           description={<p>Доска «{board.name}», её колонки и карточки будут удалены. Задачи без оставшихся размещений будут удалены полностью.</p>}
-          onConfirm={async () => {
-            await operation.run(() => api.deleteBoard(board.id))
+          onConfirm={() => operation.run(() => api.deleteBoard(board.id))} afterConfirm={() => {
             navigate('/inbox', { replace: true })
             operation.remove()
-            await operation.refreshRelated()
+            void operation.refreshRelated()
           }} />
       )}
       {selection?.kind === 'leave' && !owner && (
         <ConfirmDialog title="Покинуть доску?" label="Покинуть доску" action="покинуть доску" onClose={close} busy={busy}
           description={<p>Вы потеряете доступ к доске «{board.name}». Снова пригласить вас сможет владелец.</p>}
-          onConfirm={async () => {
-            await operation.run(() => api.removeMember(board.id, userId))
+          onConfirm={() => operation.run(() => api.removeMember(board.id, userId))} afterConfirm={() => {
             navigate('/inbox', { replace: true })
             operation.remove()
-            await operation.refreshRelated()
+            void operation.refreshRelated()
           }} />
       )}
       {selection?.kind === 'rename-column' && (
@@ -192,10 +191,9 @@ function BoardWorkspace({ board, userId, refreshNotice }: { board: BoardDetail; 
       {selection?.kind === 'delete-column' && (
         <ConfirmDialog title="Удалить колонку?" label="Удалить колонку" action="удалить колонку" onClose={close} busy={busy}
           description={<p>Колонка «{selection.column.name}» и карточки в ней будут удалены с этой доски. Задачи без оставшихся размещений будут удалены полностью.</p>}
-          onConfirm={async () => {
-            await operation.run(() => api.deleteColumn(selection.column.id))
-            await operation.refreshRelated()
+          onConfirm={() => operation.run(() => api.deleteColumn(selection.column.id))} afterConfirm={() => {
             close()
+            void operation.refreshRelated()
           }} />
       )}
     </WorkspacePage>

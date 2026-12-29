@@ -221,7 +221,7 @@ def run(browser, origin):
         "description": "Проверить черновик релиза", "priority": "high", "due_date": due,
         "assignee_id": owner_id, "board_id": source["id"],
     }
-    expect(dialog.get_by_text("Изменения сохранены.")).to_be_visible()
+    expect(dialog.get_by_role("status").filter(has_text="Изменения сохранены.")).to_be_visible()
     owner.keyboard.press("Escape")
     expect(card(owner, "Подготовить выпуск").get_by_title("Есть описание")).to_be_visible()
     expect(card(owner, "Подготовить выпуск")).to_contain_text("Высокий")
@@ -249,12 +249,12 @@ def run(browser, origin):
     with member.expect_response(lambda response: response.url == task_url and response.request.method == "PATCH") as renamed:
         mobile_detail.get_by_role("button", name="Сохранить", exact=True).click()
     assert renamed.value.ok and renamed.value.request.post_data_json == {"title": "Подготовить релиз"}
-    expect(mobile_detail.get_by_text("Изменения сохранены.")).to_be_visible()
+    expect(mobile_detail.get_by_role("status").filter(has_text="Изменения сохранены.")).to_be_visible()
     expect(mobile_detail.get_by_role("combobox", name="Исполнитель")).to_have_text(owner_credentials["email"])
     member.keyboard.press("Escape")
     menu(member, "Подготовить релиз", "Переместить карточку")
     move = member.get_by_role("dialog", name="Переместить карточку")
-    move.get_by_label("Колонка").select_option(cols["Очередь"]["id"])
+    choose(move, "Колонка", "Очередь")
     move.get_by_label("Позиция").fill("1")
 
     def moved_concurrently(route):
@@ -277,7 +277,7 @@ def run(browser, origin):
     dialog = details(owner, "Подготовить релиз")
     choose(dialog, "Исполнитель", member_credentials["email"])
     dialog.get_by_role("button", name="Сохранить", exact=True).click()
-    expect(dialog.get_by_text("Изменения сохранены.")).to_be_visible()
+    expect(dialog.get_by_role("status").filter(has_text="Изменения сохранены.")).to_be_visible()
     owner.keyboard.press("Escape")
     open_board(owner, related)
     dialog = details(owner, "Подготовить релиз")
@@ -287,13 +287,13 @@ def run(browser, origin):
     with owner.expect_response(lambda response: response.url == task_url and response.request.method == "PATCH") as shared_save:
         dialog.get_by_role("button", name="Сохранить", exact=True).click()
     assert shared_save.value.request.post_data_json == {"description": "Обновление с роадмапа"}
-    expect(dialog.get_by_text("Изменения сохранены.")).to_be_visible()
+    expect(dialog.get_by_role("status").filter(has_text="Изменения сохранены.")).to_be_visible()
     choose(dialog, "Исполнитель", "Не назначен")
     with owner.expect_response(lambda response: response.url == task_url and response.request.method == "PATCH") as cleared:
         dialog.get_by_role("button", name="Сохранить", exact=True).click()
     assert cleared.value.ok
     assert cleared.value.request.post_data_json == {"assignee_id": None, "board_id": related["id"]}
-    expect(dialog.get_by_text("Изменения сохранены.")).to_be_visible()
+    expect(dialog.get_by_role("status").filter(has_text="Изменения сохранены.")).to_be_visible()
     owner.keyboard.press("Escape")
     open_board(owner, source)
     dialog = details(owner, "Подготовить релиз")
